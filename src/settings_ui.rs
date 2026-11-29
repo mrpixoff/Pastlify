@@ -40,6 +40,7 @@ const ACCENT: Color32 = Color32::from_rgb(10, 132, 255); // #0A84FF
 const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
 const ORANGE: Color32 = Color32::from_rgb(255, 159, 10);
 const TRUST_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const WINDOW_HEIGHT: f32 = 385.0;
 
 struct SettingsApp {
     store: Store,
@@ -302,24 +303,6 @@ impl eframe::App for SettingsApp {
 
                 card(ui, t(lang, "HISTORY", "ИСТОРИЯ"), |ui| {
                     ui.horizontal(|ui| {
-                        let badge_width = 52.0;
-                        let slider_width = (ui.available_width() - badge_width - 8.0).max(60.0);
-                        ui.add_sized(
-                            [slider_width, 20.0],
-                            Slider::new(&mut self.settings.history_limit, 10..=100)
-                                .integer()
-                                .show_value(false),
-                        );
-                        ui.add_space(8.0);
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(badge_width, 24.0),
-                            Layout::centered_and_justified(Direction::LeftToRight),
-                            |ui| badge(ui, &self.settings.history_limit.to_string()),
-                        );
-                    });
-                    ui.add_space(7.0);
-
-                    ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(t(lang, "Language", "Язык"))
                                 .size(12.0)
@@ -446,7 +429,7 @@ pub fn run() {
 
     let mut viewport = ViewportBuilder::default()
         .with_title("Pastlify Settings")
-        .with_inner_size([360.0, 430.0])
+        .with_inner_size([360.0, WINDOW_HEIGHT])
         .with_resizable(false);
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(icon);
@@ -476,6 +459,11 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_window_uses_compact_height() {
+        assert_eq!(WINDOW_HEIGHT, 385.0);
+    }
 
     #[test]
     fn trust_is_checked_immediately_then_once_per_second() {

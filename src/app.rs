@@ -85,23 +85,17 @@ impl App {
             *known = Some(mtime);
         }
         let settings = self.store.load_settings();
-        let history_to_save = {
+        let changed = {
             let mut data = self.data.lock().unwrap();
             if data.settings == settings {
-                return;
-            }
-            data.settings = settings.clone();
-            let limit = data.settings.history_limit;
-            if data.history.history.len() > limit {
-                data.history.history.truncate(limit);
-                Some(data.history.clone())
+                false
             } else {
-                None
+                data.settings = settings.clone();
+                true
             }
         };
-        hotkey::apply_settings(&settings);
-        if let Some(history) = history_to_save {
-            let _ = self.store.save_history(&history);
+        if changed {
+            hotkey::apply_settings(&settings);
         }
     }
 
@@ -154,10 +148,7 @@ impl App {
             // De-duplicate, moving an existing item to the top.
             data.history.history.retain(|entry| entry.text != text);
             data.history.history.insert(0, ClipEntry::new(text));
-            let limit = data.settings.history_limit;
-            if data.history.history.len() > limit {
-                data.history.history.truncate(limit);
-            }
+            data.history.trim();
             data.history.clone()
         };
         if let Err(err) = self.store.save_history(&history) {
@@ -215,7 +206,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::Language;
+    use crate::storage::{Language, HISTORY_LIMIT};
     use std::fs;
 
     fn test_app(name: &str, settings: Settings) -> (App, Store) {
@@ -253,18 +244,13 @@ mod tests {
     }
 
     #[test]
-    fn record_text_respects_history_limit() {
-        // The UI allows 10–100; `Settings::sanitize` clamps smaller values.
-        let settings = Settings {
-            history_limit: 10,
-            ..Settings::default()
-        };
-        let (app, store) = test_app("limit", settings);
+    fn record_text_keeps_only_nine_entries() {
+        let (app, store) = test_app("limit", Settings::default());
         for index in 0..12 {
             app.record_text(format!("entry-{index}"));
         }
         let history = app.history_snapshot();
-        assert_eq!(history.history.len(), 10);
+        assert_eq!(history.history.len(), HISTORY_LIMIT);
         assert_eq!(history.history[0].text, "entry-11");
         let _ = fs::remove_dir_all(store.root());
     }
@@ -312,29 +298,42 @@ mod tests {
         assert_eq!(app.settings_snapshot().language, Language::En);
         let mut changed = Settings::default();
         changed.language = Language::Ru;
-        changed.history_limit = 12;
         store.save_settings(&changed).unwrap();
         touch_settings_future(&store);
         app.maybe_reload_settings();
         let settings = app.settings_snapshot();
         assert_eq!(settings.language, Language::Ru);
-        assert_eq!(settings.history_limit, 12);
         let _ = fs::remove_dir_all(store.root());
     }
 
     #[test]
-    fn lowering_history_limit_trims_persisted_history() {
-        let (app, store) = test_app("lower-limit", Settings::default());
-        for index in 0..12 {
-            app.record_text(format!("entry-{index}"));
-        }
-        let mut changed = Settings::default();
-        changed.history_limit = 10;
-        store.save_settings(&changed).unwrap();
-        touch_settings_future(&store);
-        app.maybe_reload_settings();
-        assert_eq!(app.history_snapshot().history.len(), 10);
-        assert_eq!(store.load_history().history.len(), 10);
+    fn oversized_history_is_trimmed_when_app_loads() {
+        let dir = std::env::temp_dir().join(format!(
+            "pastlify-app-oversized-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::new(&dir);
+        store.save_settings(&Settings::default()).unwrap();
+        store.ensure_dir().unwrap();
+        let oversized = History {
+            history: (0..12)
+                .map(|index| ClipEntry::new(format!("entry-{index}")))
+                .collect(),
+            pinned: vec![],
+        };
+        // NOTE(AI): bypass save_history() so the fixture really contains the
+        // 10–100 entries written by an older build.
+        let raw = serde_json::to_vec_pretty(&oversized).unwrap();
+        fs::write(store.history_path(), &raw).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<History>(&raw).unwrap().history.len(),
+            12
+        );
+
+        let app = new(store.clone());
+        assert_eq!(app.history_snapshot().history.len(), HISTORY_LIMIT);
         let _ = fs::remove_dir_all(store.root());
     }
 

@@ -31,10 +31,9 @@ use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::app;
 use crate::clipboard;
-use crate::storage::{ClipEntry, Language};
+use crate::storage::{ClipEntry, Language, HISTORY_LIMIT};
 
 static PENDING: Mutex<Option<String>> = Mutex::new(None);
-const CARET_HISTORY_LIMIT: usize = 9;
 const MENU_TITLE_CHARS: usize = 36;
 
 /// Keys are stored on `NSMenuItem.representedObject` so the status-menu
@@ -244,7 +243,12 @@ fn truncate_with_prefix(prefix: &str, text: &str) -> String {
 
 /// Newest-first history entries shown in the caret menu (at most nine).
 fn caret_history(history: &[ClipEntry]) -> &[ClipEntry] {
-    &history[..history.len().min(CARET_HISTORY_LIMIT)]
+    &history[..history.len().min(HISTORY_LIMIT)]
+}
+
+/// Digit shown on a normal history row.  Kept pure so the 1–9 mapping is testable.
+fn quick_slot_key(index: usize) -> String {
+    (index + 1).to_string()
 }
 
 fn item(
@@ -348,7 +352,7 @@ fn build_history_menu(
         menu.addItem(&placeholder);
     }
     for (index, entry) in visible_history.iter().enumerate() {
-        add_entry(entry, "", &(index + 1).to_string());
+        add_entry(entry, "", &quick_slot_key(index));
     }
 
     menu
@@ -546,9 +550,19 @@ mod tests {
             .map(|index| ClipEntry::new(format!("entry-{index}")))
             .collect();
         let visible = caret_history(&history);
-        assert_eq!(visible.len(), CARET_HISTORY_LIMIT);
+        assert_eq!(visible.len(), HISTORY_LIMIT);
         assert_eq!(visible.first().unwrap().text, "entry-0");
         assert_eq!(visible.last().unwrap().text, "entry-8");
+    }
+
+    #[test]
+    fn all_normal_entries_are_reachable_with_digits_one_to_nine() {
+        let history: Vec<ClipEntry> = (0..HISTORY_LIMIT + 3)
+            .map(|index| ClipEntry::new(format!("entry-{index}")))
+            .collect();
+        let visible = caret_history(&history);
+        let keys: Vec<String> = (0..visible.len()).map(quick_slot_key).collect();
+        assert_eq!(keys, ["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
     }
 
     #[test]

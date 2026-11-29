@@ -40,9 +40,9 @@ Most clipboard managers are heavy Electron apps that sit in your Dock and eat me
 - **Short press vs long press:** a short `Cmd+V` (or `Ctrl+V`) behaves like a normal paste; holding past the threshold (default 300 ms, adjustable 150–600 ms) cancels the paste and opens history at the caret.
 - **Native menu at the caret:** the position comes from the Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), with a mouse-pointer fallback. Pick with the mouse, `↑`/`↓` + `Enter`, or digits `1`–`9`.
 - **Tiny physical footprint:** about **10–11 MB RAM** at rest, measured with `vmmap -summary`. No web engine, no background database, no network code.
-- **Pinned snippets and de-duplicated history:** pin the current clipboard from the menu-bar item; keep 10–100 recent entries without duplicates.
-- **Compact caret menu:** pinned snippets plus the latest 9 entries; long titles are truncated to 36 characters, newlines are shown as `↵`, and full text stays in the tooltip.
-- **Privacy by default:** concealed, transient, auto-generated, 1Password and Bitwarden clipboard types are never stored.
+- **Pinned snippets and nine quick slots:** pin the current clipboard from the menu-bar item; Pastlify keeps the last 9 unique text entries plus pinned snippets for instant paste with digits `1`–`9`. Older entries are dropped automatically.
+- **Compact caret menu:** pinned snippets are listed above the nine numbered rows; long titles are truncated to 36 characters, newlines are shown as `↵`, and full text stays in the tooltip.
+- **Privacy by default:** only plain text is recorded — images, passwords, concealed, transient, auto-generated, 1Password and Bitwarden clipboard types never pollute history.
 - **Live settings:** the settings window runs as a short-lived separate process. Accessibility status refreshes once a second; the orange `Grant Access` button turns green `Active` without a restart.
 - **Live localization:** switch between English and Russian and press `Save & Close` — both the status-bar menu and the caret menu update immediately, including the empty-history placeholder.
 - **Native Launch at Login:** backed by a macOS LaunchAgent and kept in sync with the real system state.
@@ -108,9 +108,9 @@ MIT
 - **Короткое и долгое нажатие:** короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка; удержание дольше порога (по умолчанию 300 мс, настраивается 150–600 мс) отменяет вставку и открывает историю у каретки.
 - **Нативное меню у каретки:** позиция берётся через Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), с резервным открытием у указателя мыши. Выбор мышью, `↑`/`↓` + `Enter` или цифрами `1`–`9`.
 - **Маленький физический профиль:** около **10–11 МБ ОЗУ** в покое (замер `vmmap -summary`). Никакого веб-движка, фоновой базы данных и сетевого кода.
-- **Закреплённые сниппеты и история без дублей:** текущий буфер можно закрепить из меню иконки; хранится 10–100 последних уникальных записей.
-- **Компактное меню у каретки:** закреплённые сниппеты и последние 9 записей; длинные заголовки обрезаются до 36 символов, переносы строк показываются как `↵`, полный текст остаётся в tooltip.
-- **Приватность по умолчанию:** concealed-, transient-, auto-generated-записи, а также типы 1Password и Bitwarden никогда не сохраняются.
+- **Закреплённые сниппеты и девять быстрых слотов:** текущий буфер можно закрепить из меню иконки; Pastlify хранит последние 9 уникальных текстовых записей плюс закреплённые сниппеты для мгновенной вставки цифрами `1`–`9`. Более старые записи удаляются автоматически.
+- **Компактное меню у каретки:** закреплённые сниппеты перечислены выше девяти пронумерованных строк; длинные заголовки обрезаются до 36 символов, переносы строк показываются как `↵`, полный текст остаётся в tooltip.
+- **Приватность по умолчанию:** в историю попадает только обычный текст — изображения, пароли, concealed-, transient-, auto-generated-записи, а также типы 1Password и Bitwarden никогда не засоряют историю.
 - **Живые настройки:** окно настроек работает в отдельном короткоживущем процессе. Статус Accessibility обновляется раз в секунду: оранжевая кнопка `Дать доступ` сама становится зелёной `Активно`.
 - **Живая локализация:** переключатель EN/RU и кнопка `Сохранить и закрыть` сразу меняют меню иконки и меню у каретки, включая пункт `История пуста`.
 - **Нативный автозапуск:** через LaunchAgent macOS, состояние синхронизируется с системой.

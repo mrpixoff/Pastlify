@@ -189,11 +189,20 @@ func drawSettingsMock(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
     drawText(ru ? "ИСТОРИЯ" : "HISTORY",
              x + 34, y + 153, w - 68, 16, H,
              font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
-    fillRound(x + 34, y + 178, w - 124, 4, 2, H, cardEdge)
-    fillRound(x + 34, y + 178, (w - 124) * 0.38, 4, 2, H, blue)
-    pill(x + w - 80, y + 169, H,
-         ru ? "10" : "260 ms", fill: rgb(0x1E1E20), text: secondaryText,
-         font: NSFont.systemFont(ofSize: 10, weight: .medium))
+    // NOTE(AI): the mock mirrors the shipped compact History card: no limit
+    // slider, only the EN/RU switch. Keep artwork in sync with the real UI.
+    drawText(ru ? "Язык" : "Language",
+             x + 34, y + 176, 90, 20, H,
+             font: NSFont.systemFont(ofSize: 10), color: secondaryText)
+    let ruActive = ru
+    fillRound(x + w - 58, y + 172, 40, 24, 6, H, ruActive ? blue : rgb(0x1E1E20))
+    drawText("RU", x + w - 58, y + 174, 40, 20, H,
+             font: NSFont.systemFont(ofSize: 10, weight: .medium),
+             color: ruActive ? primaryText : secondaryText, align: .center)
+    fillRound(x + w - 104, y + 172, 40, 24, 6, H, ruActive ? rgb(0x1E1E20) : blue)
+    drawText("EN", x + w - 104, y + 174, 40, 20, H,
+             font: NSFont.systemFont(ofSize: 10, weight: .medium),
+             color: ruActive ? secondaryText : primaryText, align: .center)
 
     fillRound(x + 20, y + h - 44, w - 40, 30, 8, H, blue)
     drawText(ru ? "Сохранить и закрыть" : "Save & Close",

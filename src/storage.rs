@@ -16,6 +16,11 @@ pub const APP_SUPPORT_DIR: &str = "Pastlify";
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const HISTORY_FILE: &str = "history.json";
 
+/// NOTE(AI): exactly nine normal entries fit the caret menu digits `1`–`9`.
+/// Pinned snippets are stored separately and never consume a digit.  This is a
+/// storage invariant, not a preference, so old hand-edited limits are ignored.
+pub const HISTORY_LIMIT: usize = 9;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Modifier {
@@ -44,12 +49,13 @@ impl Default for Language {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
+    // NOTE(AI): serde ignores unknown fields by default.  A `history_limit`
+    // left in an older settings.json is therefore accepted and dropped on the
+    // next save instead of making the file unreadable.
     #[serde(default)]
     pub modifier: Modifier,
     #[serde(default = "default_long_press_ms")]
     pub long_press_ms: u64,
-    #[serde(default = "default_history_limit")]
-    pub history_limit: usize,
     #[serde(default)]
     pub autostart: bool,
     #[serde(default)]
@@ -59,16 +65,12 @@ pub struct Settings {
 fn default_long_press_ms() -> u64 {
     300
 }
-fn default_history_limit() -> usize {
-    50
-}
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             modifier: Modifier::Command,
             long_press_ms: 300,
-            history_limit: 50,
             autostart: false,
             language: Language::En,
         }
@@ -80,7 +82,6 @@ impl Settings {
     /// file must never make the app unusable.
     pub fn sanitize(&mut self) {
         self.long_press_ms = self.long_press_ms.clamp(150, 600);
-        self.history_limit = self.history_limit.clamp(10, 100);
     }
 }
 
@@ -106,6 +107,15 @@ pub struct History {
     pub history: Vec<ClipEntry>,
     #[serde(default)]
     pub pinned: Vec<ClipEntry>,
+}
+
+impl History {
+    /// Normal history must fit the nine caret-menu digits.  Pins are untouched.
+    pub fn trim(&mut self) {
+        if self.history.len() > HISTORY_LIMIT {
+            self.history.truncate(HISTORY_LIMIT);
+        }
+    }
 }
 
 pub fn now_ms() -> u64 {
@@ -186,18 +196,22 @@ impl Store {
     }
 
     pub fn load_history(&self) -> History {
-        match fs::read(self.history_path()) {
+        let mut history = match fs::read(self.history_path()) {
             Ok(bytes) => serde_json::from_slice::<History>(&bytes).unwrap_or_else(|err| {
                 eprintln!("Pastlify: history.json is corrupt ({err}); starting empty");
                 History::default()
             }),
             Err(_) => History::default(),
-        }
+        };
+        history.trim();
+        history
     }
 
     pub fn save_history(&self, history: &History) -> io::Result<()> {
         self.ensure_dir()?;
-        let bytes = serde_json::to_vec_pretty(history)
+        let mut history = history.clone();
+        history.trim();
+        let bytes = serde_json::to_vec_pretty(&history)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         atomic_write(&self.history_path(), &bytes)
     }
@@ -260,7 +274,6 @@ mod tests {
         let mut settings = Settings::default();
         settings.modifier = Modifier::Control;
         settings.long_press_ms = 450;
-        settings.history_limit = 77;
         store.save_settings(&settings).unwrap();
         assert_eq!(store.load_settings(), settings);
         assert!(store.settings_path().exists());
@@ -279,13 +292,63 @@ mod tests {
         let store = test_store("sanitize");
         let settings = Settings {
             long_press_ms: 1,
-            history_limit: 9999,
             ..Settings::default()
         };
         store.save_settings(&settings).unwrap();
         let loaded = store.load_settings();
         assert_eq!(loaded.long_press_ms, 150);
-        assert_eq!(loaded.history_limit, 100);
+        let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn legacy_history_limit_is_ignored_and_not_rewritten() {
+        assert_eq!(HISTORY_LIMIT, 9);
+        let store = test_store("legacy-limit");
+        store.ensure_dir().unwrap();
+        let legacy = r#"{
+            "modifier": "command",
+            "long_press_ms": 240,
+            "history_limit": 10,
+            "autostart": false,
+            "language": "ru"
+        }"#;
+        fs::write(store.settings_path(), legacy).unwrap();
+        let loaded = store.load_settings();
+        assert_eq!(loaded.long_press_ms, 240);
+        assert_eq!(loaded.language, Language::Ru);
+        assert!(!store.root().join("settings.corrupt.json").exists());
+
+        store.save_settings(&loaded).unwrap();
+        let saved = fs::read_to_string(store.settings_path()).unwrap();
+        assert!(!saved.contains("history_limit"));
+        assert_eq!(store.load_settings(), loaded);
+        let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn oversized_history_file_is_trimmed_to_nine_on_load() {
+        assert_eq!(HISTORY_LIMIT, 9);
+        let store = test_store("oversized-history");
+        store.ensure_dir().unwrap();
+        let oversized = History {
+            history: (0..12)
+                .map(|index| ClipEntry::new(format!("entry-{index}")))
+                .collect(),
+            pinned: vec![ClipEntry::new("pinned")],
+        };
+        // NOTE(AI): write the legacy document directly. save_history() already
+        // trims, so using it here would make this test vacuously pass.
+        let raw = serde_json::to_vec_pretty(&oversized).unwrap();
+        fs::write(store.history_path(), &raw).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<History>(&raw).unwrap().history.len(),
+            12
+        );
+
+        let loaded = store.load_history();
+        assert_eq!(loaded.history.len(), HISTORY_LIMIT);
+        assert_eq!(loaded.history[0].text, "entry-0");
+        assert_eq!(loaded.pinned.len(), 1);
         let _ = fs::remove_dir_all(store.root());
     }
 
