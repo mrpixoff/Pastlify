@@ -1,7 +1,7 @@
 # Pastlify — HANDOFF / Передача эстафеты
 
 ## Статус проекта
-`Опубликовано` — публичная бета `v0.1.0-beta` доступна в `mrpixoff/Pastlify`: `main` запушен, GitHub Pre-release опубликован с DMG. Свежая верификация перед публикацией: `cargo test` **57/57 pass**, `bash -n build_app.sh` OK, `python3 -m py_compile scripts/make_assets.py` OK, `plutil -lint` OK и `codesign --verify --deep --strict` valid для `build/Pastlify.app`, DMG смонтирован и подписание проверено внутри образа. Исходная фаза багфиксов тоже остаётся верифицированной: `cargo check` без предупреждений, `cargo build --release` exit 0, `./build_app.sh` exit 0, ad-hoc подпись `build/Pastlify.app` и `/Applications/Pastlify.app` valid, bundle id везде `com.mrpixoff.pastlify`. Размеры: бинарник 2.9M, каждый бандл 3.1M, DMG 2.3M.
+`Опубликовано` — публичная бета `v0.1.0-beta` доступна в `mrpixoff/Pastlify`: `main` запушен, GitHub Pre-release опубликован с DMG. Свежая верификация перед публикацией: `cargo test` **57/57 pass**, `bash -n build_app.sh` OK, `python3 -m py_compile scripts/make_assets.py` OK, `plutil -lint` OK и `codesign --verify --deep --strict` valid для `build/Pastlify.app`, DMG смонтирован и подписание проверено внутри образа. Исходная фаза багфиксов тоже остаётся верифицированной: `cargo check` без предупреждений, `cargo build --release` exit 0, `./build_app.sh` exit 0, ad-hoc подпись `build/Pastlify.app` и `/Applications/Pastlify.app` valid, bundle id везде `com.mrpixoff.pastlify`. Размеры: бинарник 2.9M, каждый бандл 3.1M, DMG 2.3M. После публикации коммитом `dac8999` исправлена центрировка текста в капсулах на всех трёх ассетах; геометрия проверена OCR/Vision по 11 бейджам, `cargo test` снова **57/57 pass**.
 
 ## Выполненные задачи
 
@@ -30,6 +30,12 @@
 - DMG собран точной командой `hdiutil create -volname "Pastlify" -srcfolder build/Pastlify.app -ov -format UDZO build/Pastlify-v0.1.0-beta-macOS.dmg`. SHA-256: `ee6eca950bf9e8915b13dbc1467d33bda452f6e863b4c100a9d33b55f921c19a`.
 - Git инициализирован, сделан чистый root-коммит `5a484e2`. Репозиторий `https://github.com/mrpixoff/Pastlify` создан публичным с требуемым описанием и топиками; `main` запушен. Pre-release `v0.1.0-beta (Public Beta)` опубликован с флагом `--prerelease` и вложением DMG: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta`. Проверено через `gh release view`: `isPrerelease=true`, `isDraft=false`, ассет загружен.
 
+### Исправление вёрстки капсул (после публикации)
+- **Корень проблемы:** `pill()` рисовал текст через `NSAttributedString.draw(with: options: .usesLineFragmentOrigin)` в пилюле с фиксированными `w/h`. Выравнивание применялось к line fragment, а не к глифам, и ширина капсулы не вычислялась из метрик строки: видимый текст сидел выше центра, а отступы «дрейфовали» при смене шрифта/текста.
+- **Исправление:** капсула измеряется через `CTLine` + `CTLineGetTypographicBounds`: ширина = `text_width + 14*2`, высота = `ascent + descent + leading + 6*2`. Текст рисуется `CTLineDraw` в явной точке `textX = pill_x + (pill_width - text_width)/2`; вертикаль центрируется по `font.capHeight` (`baselineTop = y + (pillHeight + capHeight)/2`) с переводом в bottom-left контекст AppKit.
+- **Проверка:** до исправления геометрический OCR-тест падал (`PUBLIC BETA`: ожидаемый центр `(146,58)`, факт `(187,52)`, `dx=41`, `dy=-5`). После исправления **11/11 бейджей PASS** во всех трёх файлах: \(|dx|,|dy| \le 1\) px, все bounding box'ы текста внутри плашек. Общий OCR подтверждает наличие всех подписей; размеры PNG не изменились. `python3 -m py_compile scripts/make_assets.py` OK, `cargo test` **57/57 pass**.
+- Коммит `dac8999` (`Fix badge text alignment on banners`) с `banner.png`, `banner-ru.png`, `social-preview.png`, `scripts/make_assets.py` запушен в `origin/main`. DMG пересобирать не нужно — баннеры не входят в `.app`-бандл.
+
 ## Текущая проблема / Контекст
 - Все три бага исправлены, ошибок компиляции, тестов, plist и подписи нет; код и ассеты опубликованы, рабочее дерево чистое.
 - Репозиторий: `https://github.com/mrpixoff/Pastlify` (public, `main`, default branch). Релиз: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta` (pre-release, с DMG).
@@ -51,5 +57,5 @@
 - Окно настроек — отдельный процесс; демон подхватывает изменения по mtime `settings.json` (каждые 100 мс в clipboard-потоке, дополнительно перед открытием меню и при старте).
 - Все AppKit-вызовы — на главном потоке; clipboard poll — фоновый поток со своим autorelease pool; event tap — отдельный поток с CFRunLoop.
 - Данные: `~/Library/Application Support/Pastlify/settings.json`, `history.json`; LaunchAgent — `~/Library/LaunchAgents/com.mrpixoff.pastlify.plist`; TCC id — `com.mrpixoff.pastlify`.
-- Ассеты репозитория: `scripts/make_assets.py` → Swift/AppKit/Quartz-рендер → корневые PNG; координаты переводятся из top-left в bottom-left `NSGraphicsContext`; скриншоты — `CGWindowListCopyWindowInfo` → `screencapture -l <id> -o`.
+- Ассеты репозитория: `scripts/make_assets.py` → Swift/AppKit/Quartz/CoreText-рендер → корневые PNG; координаты переводятся из top-left в bottom-left `NSGraphicsContext`; капсулы измеряются через `CTLineGetTypographicBounds` и центрируются по `capHeight`; скриншоты — `CGWindowListCopyWindowInfo` → `screencapture -l <id> -o`.
 - Финальные бандлы: `/Users/aayulin/Pastlify/build/Pastlify.app` и `/Applications/Pastlify.app`. Git: root-коммит `5a484e2`, `origin/main` запушен; DMG прикреплён к pre-release.
