@@ -1,7 +1,7 @@
 # Pastlify — HANDOFF / Передача эстафеты
 
 ## Статус проекта
-`Готово` — все 3 проблемы, найденные при живом тестировании, исправлены и верифицированы **после последней правки**. Свежие запуски: `cargo test` **57/57 pass** (цель была 45+), `cargo check` без предупреждений, `cargo build --release` exit 0, `./build_app.sh` exit 0, `plutil -lint` OK для исходного и обоих собранных `Info.plist`, явный `codesign --force --deep --sign -` + `touch` + `codesign --verify --deep --strict --verbose=2` — valid для `build/Pastlify.app` и `/Applications/Pastlify.app`. Bundle id везде `com.mrpixoff.pastlify`. Smoke test из финального бандла: демон и `pastlify --settings` живы через 2 с, stderr пустой; процессы после проверки остановлены (`pgrep -x pastlify` пусто). Размеры: бинарник 2.9M, каждый бандл 3.1M.
+`Опубликовано` — публичная бета `v0.1.0-beta` доступна в `mrpixoff/Pastlify`: `main` запушен, GitHub Pre-release опубликован с DMG. Свежая верификация перед публикацией: `cargo test` **57/57 pass**, `bash -n build_app.sh` OK, `python3 -m py_compile scripts/make_assets.py` OK, `plutil -lint` OK и `codesign --verify --deep --strict` valid для `build/Pastlify.app`, DMG смонтирован и подписание проверено внутри образа. Исходная фаза багфиксов тоже остаётся верифицированной: `cargo check` без предупреждений, `cargo build --release` exit 0, `./build_app.sh` exit 0, ad-hoc подпись `build/Pastlify.app` и `/Applications/Pastlify.app` valid, bundle id везде `com.mrpixoff.pastlify`. Размеры: бинарник 2.9M, каждый бандл 3.1M, DMG 2.3M.
 
 ## Выполненные задачи
 
@@ -22,15 +22,23 @@
 - **Тесты: 25 → 57.** Добавлены матрица локализации и точные строки RU/EN, уникальность ключей, emoji и многобайтовые UTF-8 на границе 36 символов, табы/пустые/whitespace-строки (найден и исправлен баг: `" \t\n "` превращалось в `↵`), хоткей, pin/unpin, дедупликация, лимит истории, коррупция `settings.json`/`history.json`, mtime-релоад и TTL self-write.
 - **README RU/EN** обновлён: 57 тестов, стабильный bundle id, TCC reset и `/Applications`, живой retry, локализованные меню, подсказка про `-`, локализованные названия пункта настроек.
 
+### Фаза публикации (Public Beta v0.1.0-beta)
+- Изучен эталон `mrpixoff/desktop-cleaner`: через GitHub API получены корневые файлы и список релизов. Структура README (`English · Русский`, баннеры, shields.io-бейджи, разделы `Why/Installation/Building/Data/License` и полная RU-ветка) воспроизведена с палитрой Pastlify `#1E1E20` / `#28282C` / `#0A84FF`.
+- `scripts/make_assets.py` — Python-точка входа без сторонних пакетов: компилирует и запускает маленький Swift-рендерер на AppKit / CoreGraphics / Quartz. Сгенерированы `icon.png` 512×512, `banner.png` и `banner-ru.png` 1280×360, `social-preview.png` 1280×640. Размеры проверены через `sips`, текст на баннерах проверен OCR (Vision) на обеих языковых версиях.
+- Скриншоты сняты командой `screencapture -l <window_id> -o` из `pastlify --settings` для EN и RU. Окно найдено через `CGWindowListCopyWindowInfo`, фон рабочего стола не попал в кадр. `settings.json` перед съёмкой скопирован в backup и после съёмки восстановлен; демоны/окна остановлены.
+- `README.md` переписан: сверху двуязычный блок Public Beta с инструкцией по Accessibility и `xattr -cr "/Applications/Pastlify.app"`, оранжевый бейдж `v0.1.0-beta`, скриншоты внутри EN/RU-разделов. Добавлены `LICENSE` (MIT, 2026, mrpixoff) и `.gitignore` (`/target`, `/build`, `.DS_Store`, `.inspect/`; корневые PNG не игнорируются).
+- DMG собран точной командой `hdiutil create -volname "Pastlify" -srcfolder build/Pastlify.app -ov -format UDZO build/Pastlify-v0.1.0-beta-macOS.dmg`. SHA-256: `ee6eca950bf9e8915b13dbc1467d33bda452f6e863b4c100a9d33b55f921c19a`.
+- Git инициализирован, сделан чистый root-коммит `5a484e2`. Репозиторий `https://github.com/mrpixoff/Pastlify` создан публичным с требуемым описанием и топиками; `main` запушен. Pre-release `v0.1.0-beta (Public Beta)` опубликован с флагом `--prerelease` и вложением DMG: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta`. Проверено через `gh release view`: `isPrerelease=true`, `isDraft=false`, ассет загружен.
+
 ## Текущая проблема / Контекст
-- Все три бага исправлены, ошибок компиляции, тестов, plist и подписи нет.
-- Ad-hoc подпись без нотаризации — локальная утилита, не для распространения. Первый запуск требует Accessibility, на некоторых macOS — Input Monitoring.
-- Поскольку `build_app.sh` сбросил TCC-записи, при первом запуске финального бандла нужно заново выдать Accessibility. После этого `menuNeedsUpdate:` и live-опрос статуса можно проверить в GUI; программно проверены state-машина, локализация, mtime-релоад, сборка и запуск процессов.
-- Smoke test после финальной сборки: демон и `pastlify --settings` из `/Applications/Pastlify.app` запускались, оба живы через 2 с, stderr пустой; процессы остановлены после проверки, активного демона нет.
-- Git в проекте не инициализирован, изменения не коммитятся.
+- Все три бага исправлены, ошибок компиляции, тестов, plist и подписи нет; код и ассеты опубликованы, рабочее дерево чистое.
+- Репозиторий: `https://github.com/mrpixoff/Pastlify` (public, `main`, default branch). Релиз: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta` (pre-release, с DMG).
+- DMG в `build/` игнорируется Git по design: он живет только локально и как ассет релиза. `settings.json` после съёмки скриншотов восстановлен, активных процессов `pastlify` нет.
+- Ограничение беты: ad-hoc подпись без нотаризации. Первый запуск требует Accessibility, на некоторых macOS — Input Monitoring; при блокировке Gatekeeper используется `xattr -cr "/Applications/Pastlify.app"`.
+- Live GUI после публикации не перепроверялся вручную: state-машина, локализация, mtime-релоад, сборка, подпись и запуск процессов проверены программно; статус Accessibility в скриншотах зелёный.
 
 ## Следующий конкретный шаг
-Обязательных шагов нет. Для ручной проверки в GUI: открыть `/Applications/Pastlify.app`, выдать Accessibility (TCC был сброшен), убедиться что статус в настройках стал зелёным без рестарта; поставить RU и нажать «Сохранить и закрыть» — меню иконки и меню у каретки должны сразу стать русскими; проверить короткое/долгое нажатие, цифры `1`–`9` и вставку в активное приложение.
+Обязательных шагов нет. Собрать фидбек по `v0.1.0-beta`: проверить короткое/долгое `Cmd+V`, цифры `1`–`9`, вставку в активное приложение и живой EN/RU-переключатель на разных macOS-версиях. Для следующей сборки повторить `cargo test` → `./build_app.sh` (помнить, что скрипт сбрасывает TCC) → `hdiutil create ...` → новый GitHub Pre-release.
 
 ## Архитектурные заметки
 - Short press: keyDown подавляется всегда; keyUp < threshold → `synth_paste()`; long press → меню. `PressState.generation` отменяет устаревшие таймеры; watchdog 5 с и `PRESS.reset()` на `TapDisabledBy*` не дают клавиатуре «залипать».
@@ -43,4 +51,5 @@
 - Окно настроек — отдельный процесс; демон подхватывает изменения по mtime `settings.json` (каждые 100 мс в clipboard-потоке, дополнительно перед открытием меню и при старте).
 - Все AppKit-вызовы — на главном потоке; clipboard poll — фоновый поток со своим autorelease pool; event tap — отдельный поток с CFRunLoop.
 - Данные: `~/Library/Application Support/Pastlify/settings.json`, `history.json`; LaunchAgent — `~/Library/LaunchAgents/com.mrpixoff.pastlify.plist`; TCC id — `com.mrpixoff.pastlify`.
-- Финальные бандлы: `/Users/aayulin/Pastlify/build/Pastlify.app` и `/Applications/Pastlify.app`. Репозиторий Git не инициализирован.
+- Ассеты репозитория: `scripts/make_assets.py` → Swift/AppKit/Quartz-рендер → корневые PNG; координаты переводятся из top-left в bottom-left `NSGraphicsContext`; скриншоты — `CGWindowListCopyWindowInfo` → `screencapture -l <id> -o`.
+- Финальные бандлы: `/Users/aayulin/Pastlify/build/Pastlify.app` и `/Applications/Pastlify.app`. Git: root-коммит `5a484e2`, `origin/main` запушен; DMG прикреплён к pre-release.
