@@ -22,6 +22,8 @@ import tempfile
 SWIFT_SOURCE = r'''
 import AppKit
 import CoreGraphics
+import CoreFoundation
+import CoreText
 import Foundation
 import Quartz
 
@@ -88,10 +90,38 @@ func drawText(_ string: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: C
         .draw(with: box(x, y, w, h, H), options: [.usesLineFragmentOrigin], context: nil)
 }
 
-func pill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ H: CGFloat,
-          _ title: String, fill: NSColor, text: NSColor, font: NSFont) {
-    fillRound(x, y, w, h, h / 2.0, H, fill)
-    drawText(title, x, y + 1, w, h - 2, H, font: font, color: text, align: .center)
+@discardableResult
+func pill(_ x: CGFloat, _ y: CGFloat, _ H: CGFloat, _ title: String,
+          fill: NSColor, text: NSColor, font: NSFont,
+          paddingX: CGFloat = 14, paddingY: CGFloat = 6) -> CGFloat {
+    guard let context = NSGraphicsContext.current else { return 0 }
+
+    // NOTE(AI): AppKit's NSStringDrawing with .center aligns the line fragment,
+    // not the glyph box, and fixed pill widths make padding drift. Measure the
+    // real CoreText line and derive the capsule size from it instead.
+    let attributes: [CFString: Any] = [
+        kCTFontAttributeName: font as CTFont,
+        kCTForegroundColorAttributeName: text.cgColor,
+    ]
+    let attributed = CFAttributedStringCreate(kCFAllocatorDefault, title as CFString, attributes as CFDictionary)!
+    let line = CTLineCreateWithAttributedString(attributed)
+    var ascent: CGFloat = 0
+    var descent: CGFloat = 0
+    var leading: CGFloat = 0
+    let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+    let pillWidth = ceil(textWidth + paddingX * 2)
+    let pillHeight = ceil(ascent + descent + leading + paddingY * 2)
+
+    fillRound(x, y, pillWidth, pillHeight, pillHeight / 2, H, fill)
+
+    // NOTE(AI): the bitmap context is bottom-left, but layout y is top-left.
+    // Centering the font's capHeight around the capsule center puts the visible
+    // glyph box exactly in the middle instead of relying on line-fragment origin.
+    let textX = x + (pillWidth - textWidth) / 2
+    let baselineTop = y + (pillHeight + font.capHeight) / 2
+    context.cgContext.textPosition = CGPoint(x: textX, y: H - baselineTop)
+    CTLineDraw(line, context.cgContext)
+    return pillWidth
 }
 
 func drawIcon(_ context: NSGraphicsContext, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ H: CGFloat) {
@@ -161,7 +191,7 @@ func drawSettingsMock(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
              font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
     fillRound(x + 34, y + 178, w - 124, 4, 2, H, cardEdge)
     fillRound(x + 34, y + 178, (w - 124) * 0.38, 4, 2, H, blue)
-    pill(x + w - 80, y + 169, 46, 22, H,
+    pill(x + w - 80, y + 169, H,
          ru ? "10" : "260 ms", fill: rgb(0x1E1E20), text: secondaryText,
          font: NSFont.systemFont(ofSize: 10, weight: .medium))
 
@@ -209,9 +239,9 @@ func drawCaretMock(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
     }
 
     fillRect(x + 26, y + h - 60, w - 52, 1, H, cardEdge.withAlphaComponent(0.7))
-    pill(x + 26, y + h - 44, 116, 24, H, "1 - 9 to paste",
+    pill(x + 26, y + h - 44, H, "1 - 9 to paste",
          fill: rgb(0x1E1E20), text: secondaryText, font: NSFont.systemFont(ofSize: 10))
-    pill(x + 152, y + h - 44, 92, 24, H, "EN / RU",
+    pill(x + 152, y + h - 44, H, "EN / RU",
          fill: rgb(0x1E1E20), text: secondaryText, font: NSFont.systemFont(ofSize: 10))
 }
 
@@ -260,7 +290,7 @@ do {
         canvas(1280, 360) { context, W, H in
             paintBackground(context, W, H, glow: CGPoint(x: W - 150, y: H - 40))
 
-            pill(64, 46, 244, 26, H,
+            pill(64, 46, H,
                  ru ? "ПУБЛИЧНАЯ БЕТА · v0.1.0-beta" : "PUBLIC BETA · v0.1.0-beta",
                  fill: blue.withAlphaComponent(0.18), text: blue,
                  font: NSFont.boldSystemFont(ofSize: 10))
@@ -276,9 +306,9 @@ do {
                      64, 214, 610, 30, H,
                      font: NSFont.systemFont(ofSize: 14), color: rgb(0xD1D1D6))
 
-            pill(64, 268, 210, 28, H, "Cmd + V  ·  hold",
+            pill(64, 268, H, "Cmd + V  ·  hold",
                  fill: card, text: primaryText, font: NSFont.systemFont(ofSize: 11, weight: .medium))
-            pill(284, 268, 104, 28, H, "EN · RU",
+            pill(284, 268, H, "EN · RU",
                  fill: card, text: secondaryText, font: NSFont.systemFont(ofSize: 11, weight: .medium))
             drawText(ru ? "Нативно на Rust · ~11 МБ ОЗУ · без телеметрии"
                         : "Native Rust · ~11 MB RAM · no telemetry",
@@ -296,7 +326,7 @@ do {
         paintBackground(context, W, H, glow: CGPoint(x: 1060, y: H - 90))
 
         drawIcon(context, 72, 58, 124, H)
-        pill(72, 206, 252, 28, H, "PUBLIC BETA · v0.1.0-beta",
+        pill(72, 206, H, "PUBLIC BETA · v0.1.0-beta",
              fill: blue.withAlphaComponent(0.18), text: blue,
              font: NSFont.boldSystemFont(ofSize: 11))
 
@@ -309,9 +339,9 @@ do {
         drawText("Native Rust · EN / RU · macOS 13+ · MIT", 72, 500, 520, 28, H,
                  font: NSFont.systemFont(ofSize: 13), color: secondaryText)
 
-        pill(72, 556, 128, 28, H, "No Electron", fill: card, text: primaryText,
+        pill(72, 556, H, "No Electron", fill: card, text: primaryText,
              font: NSFont.systemFont(ofSize: 11, weight: .medium))
-        pill(210, 556, 138, 28, H, "~11 MB RAM", fill: card, text: primaryText,
+        pill(210, 556, H, "~11 MB RAM", fill: card, text: primaryText,
              font: NSFont.systemFont(ofSize: 11, weight: .medium))
 
         drawCaretMock(context, W, H, x: 668, y: 92, w: 540, h: 456)
