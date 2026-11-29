@@ -33,9 +33,7 @@
 
 Most clipboard managers are heavy Electron apps that sit in your Dock and eat memory. Pastlify is a native Rust + AppKit utility (`CGEventTap`, `NSPasteboard`, `NSMenu`) built to stay small, predictable, and out of the way.
 
-<p align="center">
-  <img src="screenshot-en.png" alt="Pastlify settings window in English" width="420">
-</p>
+![Pastlify caret menu in action](demo-en.png)
 
 - **Short press vs long press:** a short `Cmd+V` (or `Ctrl+V`) behaves like a normal paste; holding past the threshold (default 300 ms, adjustable 150–600 ms) cancels the paste and opens history at the caret.
 - **Native menu at the caret:** the position comes from the Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), with a mouse-pointer fallback. Pick with the mouse, `↑`/`↓` + `Enter`, or digits `1`–`9`.
@@ -48,6 +46,10 @@ Most clipboard managers are heavy Electron apps that sit in your Dock and eat me
 - **Native Launch at Login:** backed by a macOS LaunchAgent and kept in sync with the real system state.
 - **Keyboard safety:** the `CGEventTap` re-enables itself after `kCGEventTapDisabledByTimeout`, and a watchdog prevents a stuck modifier key.
 - **Durable local storage:** settings and history are written atomically (temp file + `fsync` + `rename`).
+
+<p align="center">
+  <img src="screenshot-en.png" alt="Pastlify settings window in English" width="420">
+</p>
 
 ## Installation
 
@@ -101,9 +103,7 @@ MIT
 
 Большинство менеджеров буфера — тяжёлые Electron-приложения, которые висят в Dock и съедают сотни мегабайт памяти. Pastlify — нативное приложение на Rust + AppKit (`CGEventTap`, `NSPasteboard`, `NSMenu`), которое остаётся лёгким и незаметным.
 
-<p align="center">
-  <img src="screenshot-ru.png" alt="Окно настроек Pastlify на русском" width="420">
-</p>
+![Меню Pastlify у текстового курсора](demo-ru.png)
 
 - **Короткое и долгое нажатие:** короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка; удержание дольше порога (по умолчанию 300 мс, настраивается 150–600 мс) отменяет вставку и открывает историю у каретки.
 - **Нативное меню у каретки:** позиция берётся через Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), с резервным открытием у указателя мыши. Выбор мышью, `↑`/`↓` + `Enter` или цифрами `1`–`9`.
@@ -116,6 +116,10 @@ MIT
 - **Нативный автозапуск:** через LaunchAgent macOS, состояние синхронизируется с системой.
 - **Защита клавиатуры:** `CGEventTap` сам включается после `kCGEventTapDisabledByTimeout`, а watchdog не даёт модификатору «залипнуть».
 - **Надёжное хранение:** настройки и история записываются атомарно (временный файл + `fsync` + `rename`).
+
+<p align="center">
+  <img src="screenshot-ru.png" alt="Окно настроек Pastlify на русском" width="420">
+</p>
 
 ## Установка
 

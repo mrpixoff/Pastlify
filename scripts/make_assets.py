@@ -12,6 +12,8 @@ Outputs (written to the project root):
   banner.png          1280x360  English GitHub banner
   banner-ru.png       1280x360  Russian GitHub banner
   social-preview.png  1280x640  social/share preview
+  demo-en.png          840x460   English caret-menu preview
+  demo-ru.png          840x460   Russian caret-menu preview
 """
 
 import pathlib
@@ -122,6 +124,68 @@ func pill(_ x: CGFloat, _ y: CGFloat, _ H: CGFloat, _ title: String,
     context.cgContext.textPosition = CGPoint(x: textX, y: H - baselineTop)
     CTLineDraw(line, context.cgContext)
     return pillWidth
+}
+
+// NOTE(AI): menu rows need a single clipped line, not the wrapping behaviour of
+// drawText; otherwise a long clipboard title can bleed into the time column.
+func drawTextLine(_ string: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat,
+                  _ H: CGFloat, font: NSFont, color: NSColor, align: NSTextAlignment = .left) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = align
+    paragraph.lineBreakMode = .byTruncatingTail
+    paragraph.maximumLineHeight = font.pointSize * 1.2
+    let attributes: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: color,
+        .paragraphStyle: paragraph,
+    ]
+    NSAttributedString(string: string, attributes: attributes)
+        .draw(with: box(x, y, w, h, H),
+              options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+}
+
+// NOTE(AI): draw the typed line with CoreText and return its real width so the
+// caret lands at the actual insertion point and the menu sits immediately beside it.
+@discardableResult
+func drawMeasuredText(_ string: String, _ x: CGFloat, _ y: CGFloat, _ H: CGFloat,
+                      font: NSFont, color: NSColor) -> CGFloat {
+    guard let context = NSGraphicsContext.current else { return 0 }
+    let attributes: [CFString: Any] = [
+        kCTFontAttributeName: font as CTFont,
+        kCTForegroundColorAttributeName: color.cgColor,
+    ]
+    let attributed = CFAttributedStringCreate(kCFAllocatorDefault, string as CFString, attributes as CFDictionary)!
+    let line = CTLineCreateWithAttributedString(attributed)
+    var ascent: CGFloat = 0
+    var descent: CGFloat = 0
+    var leading: CGFloat = 0
+    let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+    let baselineTop = y + font.capHeight
+    context.cgContext.textPosition = CGPoint(x: x, y: H - baselineTop)
+    CTLineDraw(line, context.cgContext)
+    return width
+}
+
+func drawPin(_ x: CGFloat, _ y: CGFloat, _ H: CGFloat, _ color: NSColor) {
+    let cg = NSGraphicsContext.current!.cgContext
+    color.setFill()
+    color.setStroke()
+    NSBezierPath(ovalIn: box(x + 3, y, 8, 8, H)).fill()
+
+    let stem = NSBezierPath()
+    stem.lineWidth = 1.5
+    stem.lineCapStyle = .round
+    stem.move(to: NSPoint(x: x + 7, y: H - y - 8))
+    stem.line(to: NSPoint(x: x + 13, y: H - y - 17))
+    stem.stroke()
+
+    let base = NSBezierPath()
+    base.lineWidth = 1.8
+    base.lineCapStyle = .round
+    base.move(to: NSPoint(x: x + 9, y: H - y - 14))
+    base.line(to: NSPoint(x: x + 17, y: H - y - 14))
+    base.stroke()
+    _ = cg
 }
 
 func drawIcon(_ context: NSGraphicsContext, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ H: CGFloat) {
@@ -254,6 +318,164 @@ func drawCaretMock(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
          fill: rgb(0x1E1E20), text: secondaryText, font: NSFont.systemFont(ofSize: 10))
 }
 
+// NOTE(AI): a static frame from the caret-menu animation. The menu is drawn as a
+// dark AppKit-style NSMenu: two pinned rows, a separator, six numbered history
+// items, one blue-selected item and a tooltip with the full clipboard text.
+func drawCaretDemo(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat, ru: Bool) {
+    paintBackground(context, W, H, glow: CGPoint(x: W - 90, y: 120))
+    let cg = context.cgContext
+
+    // Editor / Notes window.
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -18), blur: 30,
+                 color: rgb(0x000000, 0.44).cgColor)
+    fillRound(18, 24, W - 36, H - 48, 16, H, rgb(0x222226))
+    cg.restoreGState()
+    strokeRound(18, 24, W - 36, H - 48, 16, H, cardEdge)
+
+    fillRound(18, 24, W - 36, 48, 16, H, rgb(0x2C2C31))
+    fillRect(18, 60, W - 36, 12, H, rgb(0x2C2C31))
+    fillRect(18, 72, W - 36, 1, H, cardEdge.withAlphaComponent(0.75))
+
+    fillRound(42, 41, 10, 10, 5, H, rgb(0xFF5F57))
+    fillRound(60, 41, 10, 10, 5, H, rgb(0xFEBC2E))
+    fillRound(78, 41, 10, 10, 5, H, rgb(0x28C840))
+    drawTextLine(ru ? "Заметки" : "Notes", 280, 38, 280, 20, H,
+                 font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                 color: secondaryText, align: .center)
+    pill(638, 40, H, ru ? "Cmd+V удержан" : "Cmd+V held",
+         fill: blue.withAlphaComponent(0.16), text: blue,
+         font: NSFont.boldSystemFont(ofSize: 9))
+
+    let replyFont = NSFont.systemFont(ofSize: 13, weight: .regular)
+    let reply = ru ? "Ответ: заметки о бета-релизе " : "Reply: notes for the beta release "
+    let replyWidth = drawMeasuredText(reply, 54, 188, H, font: replyFont, color: rgb(0xD1D1D6))
+    let caretX = min(54 + replyWidth + 2, 318)
+
+    let menuW: CGFloat = 496
+    let menuH: CGFloat = 284
+    let menuX = min(caretX + 12, W - menuW - 28)
+    let menuY: CGFloat = 132
+    let rowX = menuX + 12
+    let rowW = menuW - 24
+
+    drawTextLine(ru ? "Заметки о бета-релизе" : "Release checklist",
+                 54, 98, 380, 28, H,
+                 font: NSFont.boldSystemFont(ofSize: 18), color: primaryText)
+    // NOTE(AI): the menu starts at y=132, so these two lines are clipped to the
+    // visible editor area instead of disappearing behind the opaque menu panel.
+    let editorLineW = max(menuX - 76, 120)
+    drawTextLine(ru ? "— проверить позицию меню у каретки" : "— confirm caret menu position",
+                 54, 134, editorLineW, 20, H,
+                 font: NSFont.systemFont(ofSize: 13), color: secondaryText)
+    drawTextLine(ru ? "— проверить закреплённые сниппеты" : "— verify pinned snippets and history",
+                 54, 160, editorLineW, 20, H,
+                 font: NSFont.systemFont(ofSize: 13), color: secondaryText)
+
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -12), blur: 26,
+                 color: rgb(0x000000, 0.50).cgColor)
+    fillRound(menuX, menuY, menuW, menuH, 14, H, rgb(0x2C2C31))
+    cg.restoreGState()
+    strokeRound(menuX, menuY, menuW, menuH, 14, H, cardEdge.withAlphaComponent(0.85))
+    fillRect(menuX + 14, menuY + 1, menuW - 28, 1, H, primaryText.withAlphaComponent(0.05))
+
+    // Pinned snippets above the separator.
+    fillRound(rowX, 142, rowW, 32, 7, H, rgb(0x3A3A40).withAlphaComponent(0.48))
+    drawPin(menuX + 20, 150, H, blue)
+    drawTextLine("alex@example.com", menuX + 44, 148, 268, 20, H,
+                 font: NSFont.systemFont(ofSize: 12, weight: .medium), color: primaryText)
+    drawTextLine("PIN 1", menuX + menuW - 70, 149, 56, 16, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText, align: .right)
+
+    fillRound(rowX, 174, rowW, 32, 7, H, rgb(0x3A3A40).withAlphaComponent(0.48))
+    drawPin(menuX + 20, 182, H, blue)
+    drawTextLine("git status --short", menuX + 44, 180, 268, 20, H,
+                 font: NSFont.systemFont(ofSize: 12, weight: .medium), color: primaryText)
+    drawTextLine("PIN 2", menuX + menuW - 70, 181, 56, 16, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText, align: .right)
+
+    fillRect(rowX, 214, rowW, 1, H, cardEdge.withAlphaComponent(0.85))
+    drawTextLine(ru ? "ИСТОРИЯ" : "HISTORY", menuX + 22, 219, 120, 14, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    drawTextLine("1–9", menuX + menuW - 72, 219, 56, 14, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText, align: .right)
+
+    let history: [(String, String)] = ru ? [
+        ("let status = clipboard.latest()", "12:41"),
+        ("cargo test --release", "12:38"),
+        ("https://github.com/mrpixoff/Pastlify", "12:35"),
+        ("Заметки о бета-релизе", "12:29"),
+        ("git log --oneline -5", "12:21"),
+        ("plan@pastlify.app", "12:14"),
+    ] : [
+        ("let status = clipboard.latest()", "12:41"),
+        ("cargo test --release", "12:38"),
+        ("https://github.com/mrpixoff/Pastlify", "12:35"),
+        ("Notes for the beta release", "12:29"),
+        ("git log --oneline -5", "12:21"),
+        ("meeting@pastlify.app", "12:14"),
+    ]
+
+    for (index, entry) in history.enumerated() {
+        let rowY: CGFloat = 236 + CGFloat(index) * 28
+        let selected = index == 3
+        if selected {
+            fillRound(rowX, rowY, rowW, 28, 7, H, blue)
+        }
+        fillRound(menuX + 20, rowY + 5, 18, 18, 5, H,
+                  primaryText.withAlphaComponent(selected ? 0.22 : 0.07))
+        drawTextLine("\(index + 1)", menuX + 20, rowY + 5, 18, 18, H,
+                     font: NSFont.boldSystemFont(ofSize: 11),
+                     color: selected ? primaryText : secondaryText, align: .center)
+        drawTextLine(entry.0, menuX + 46, rowY + 5, menuW - 126, 19, H,
+                     font: NSFont.systemFont(ofSize: 12, weight: selected ? .medium : .regular),
+                     color: selected ? primaryText : rgb(0xD1D1D6))
+        drawTextLine(entry.1, menuX + menuW - 72, rowY + 6, 56, 16, H,
+                     font: NSFont.systemFont(ofSize: 10),
+                     color: selected ? primaryText.withAlphaComponent(0.78) : secondaryText,
+                     align: .right)
+    }
+
+    // Tooltip points at the active history row.
+    let tipX: CGFloat = 42
+    let tipY: CGFloat = 298
+    let tipW: CGFloat = 226
+    let tipH: CGFloat = 58
+    let arrow = NSBezierPath()
+    arrow.move(to: NSPoint(x: tipX + tipW - 3, y: H - (tipY + 10)))
+    arrow.line(to: NSPoint(x: menuX, y: H - (menuY + 202)))
+    arrow.line(to: NSPoint(x: tipX + tipW - 3, y: H - (tipY + tipH - 10)))
+    arrow.close()
+    rgb(0x1E1E20).setFill()
+    arrow.fill()
+
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -8), blur: 18,
+                 color: rgb(0x000000, 0.42).cgColor)
+    fillRound(tipX, tipY, tipW, tipH, 10, H, rgb(0x1E1E20))
+    cg.restoreGState()
+    strokeRound(tipX, tipY, tipW, tipH, 10, H, cardEdge)
+    drawTextLine(ru ? "Заметки о бета-релизе" : "Notes for the beta release",
+                 tipX + 14, tipY + 8, tipW - 28, 18, H,
+                 font: NSFont.boldSystemFont(ofSize: 11), color: primaryText)
+    drawTextLine(ru ? "Скопировано 12:29 · нажмите 4" : "Copied 12:29 · press 4 to paste",
+                 tipX + 14, tipY + 30, tipW - 28, 16, H,
+                 font: NSFont.systemFont(ofSize: 9), color: secondaryText)
+
+    // Static blink frame: a soft blue caret immediately beside the menu anchor.
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: 0), blur: 5,
+                 color: blue.withAlphaComponent(0.70).cgColor)
+    fillRect(caretX, 184, 2, 20, H, blue)
+    cg.restoreGState()
+
+    drawTextLine(ru ? "1–9 вставка · ↑↓ выбор · Esc закрыть"
+                    : "1–9 paste · ↑↓ navigate · Esc dismiss",
+                 54, 410, max(menuX - 72, 130), 18, H,
+                 font: NSFont.systemFont(ofSize: 10), color: secondaryText)
+}
+
 func canvas(_ width: Int, _ height: Int, paint: (NSGraphicsContext, CGFloat, CGFloat) -> Void) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
                                pixelsWide: width, pixelsHigh: height,
@@ -356,6 +578,14 @@ do {
         drawCaretMock(context, W, H, x: 668, y: 92, w: 540, h: 456)
     }
     try save(social, "social-preview.png")
+
+    func caretDemo(ru: Bool) -> NSBitmapImageRep {
+        canvas(840, 460) { context, W, H in
+            drawCaretDemo(context, W, H, ru: ru)
+        }
+    }
+    try save(caretDemo(ru: false), "demo-en.png")
+    try save(caretDemo(ru: true), "demo-ru.png")
 } catch {
     FileHandle.standardError.write(Data("Asset generation failed: \(error)\n".utf8))
     exit(1)
