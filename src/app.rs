@@ -454,17 +454,6 @@ impl App {
         Ok(())
     }
 
-    /// Backwards-compatible text paste used by the caret menu until the rich
-    /// menu actions land.
-    pub fn paste_text(&self, text: &str) {
-        if let Err(error) = self.paste_payload(&ContentPayload::Text {
-            text: text.to_string(),
-        }) {
-            eprintln!("Pastlify: could not paste: {error}");
-        }
-    }
-
-    #[allow(dead_code)] // NOTE(AI): file path actions land later.
     pub fn copy_text(&self, text: &str) -> Result<(), ClipboardError> {
         let writer = clipboard::begin_write();
         let change_count = writer.set_text(text);
@@ -472,7 +461,6 @@ impl App {
         Ok(())
     }
 
-    #[allow(dead_code)] // NOTE(AI): Base64/OCR land later.
     pub fn copy_concealed_text(&self, text: &str) -> Result<(), ClipboardError> {
         let writer = clipboard::begin_write();
         let change_count = writer.set_concealed_text(text);
