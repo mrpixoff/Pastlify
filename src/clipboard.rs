@@ -1,20 +1,36 @@
-//! NSPasteboard polling and privacy filtering.
+//! NSPasteboard polling, privacy filtering, and typed clipboard writes.
 //!
 //! NOTE(AI): `NSPasteboard` is safe to read off the main thread.  We poll at
 //! 100 ms because clipboard managers have no public change notification that
 //! works without extra entitlements.  Apps mark passwords with the
 //! `org.nspasteboard.ConcealedType` / `TransientType` conventions; those entries
 //! (and a few password-manager-specific types) must never be persisted.
+//!
+//! Reads are split into a cheap probe (change count + types + privacy) and a
+//! decode step, so suppressed or private changes never pay for image decoding.
+//! All writes go through a process-wide gate and report the resulting change
+//! count, which is what self-write suppression keys on.
 
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
-use objc2_foundation::{NSAutoreleasePool, NSString};
-use std::sync::Arc;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardItem,
+    NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+};
+use objc2_foundation::{NSArray, NSAutoreleasePool, NSData, NSDictionary, NSString, NSURL};
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
 use crate::app::App;
+use crate::storage::FileRef;
 
 pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// A single clipboard event must not persist an unbounded path list.
+pub const MAX_FILE_REFS: usize = 1_000;
 
 /// Clipboard types that signal "do not record me".
 pub const PRIVATE_TYPES: &[&str] = &[
@@ -26,10 +42,64 @@ pub const PRIVATE_TYPES: &[&str] = &[
     "com.bitwarden.password",
 ];
 
+#[allow(dead_code)] // NOTE(AI): used by concealed writes wired in a later task.
+const CONCEALED_TYPE: &str = "org.nspasteboard.ConcealedType";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasteboardProbe {
+    pub change_count: isize,
+    pub types: Vec<String>,
+    pub is_private: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentIntent {
+    Files,
+    Image,
+    Text,
+    None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PngImage {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardContent {
+    Text(String),
+    Image(PngImage),
+    Files(Vec<FileRef>),
+}
+
+#[allow(dead_code)] // NOTE(AI): surfaced by menu/app wiring in a later task.
+#[derive(Debug)]
+pub enum ClipboardError {
+    Unavailable,
+    WriteFailed,
+    ReadImage(io::Error),
+    InvalidFile,
+}
+
+impl std::fmt::Display for ClipboardError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable => f.write_str("pasteboard unavailable"),
+            Self::WriteFailed => f.write_str("pasteboard write failed"),
+            Self::ReadImage(error) => write!(f, "could not read image: {error}"),
+            Self::InvalidFile => f.write_str("invalid file reference"),
+        }
+    }
+}
+
+impl std::error::Error for ClipboardError {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub change_count: isize,
-    /// `None` means the entry is private and must be ignored.
+    /// `None` means the entry is private, rich-media-only, or empty.
     pub text: Option<String>,
 }
 
@@ -43,43 +113,283 @@ pub fn is_private_types(types: &[String]) -> bool {
     })
 }
 
-/// Read the current pasteboard.  Returns `None` only on AppKit failure.
-pub fn read_snapshot() -> Option<Snapshot> {
+/// Which representation wins when a pasteboard exposes several.
+///
+/// File references beat images (Finder copies often expose a text path too),
+/// and images beat text fallbacks.
+pub fn content_intent(types: &[String]) -> ContentIntent {
+    let has = |name: &str| types.iter().any(|t| t.eq_ignore_ascii_case(name));
+    if has("public.file-url") {
+        ContentIntent::Files
+    } else if has("public.png") || has("public.tiff") {
+        ContentIntent::Image
+    } else if has("public.utf8-plain-text")
+        || has("public.text")
+        || has("NSStringPboardType")
+        || has("public.utf16-plain-text")
+    {
+        ContentIntent::Text
+    } else {
+        ContentIntent::None
+    }
+}
+
+/// Cheap first phase: change count, types, and privacy only.
+pub fn probe() -> Option<PasteboardProbe> {
     let pasteboard = NSPasteboard::generalPasteboard();
     let change_count = pasteboard.changeCount();
     let types: Vec<String> = pasteboard
         .types()
         .map(|array| array.iter().map(|t| t.to_string()).collect())
         .unwrap_or_default();
-
-    if is_private_types(&types) {
-        return Some(Snapshot {
-            change_count,
-            text: None,
-        });
-    }
-
-    // SAFETY: NSPasteboardTypeString is a constant CFString owned by AppKit.
-    let string_type = unsafe { NSPasteboardTypeString };
-    let text = pasteboard
-        .stringForType(string_type)
-        .map(|s| s.to_string())
-        .filter(|s| !s.trim().is_empty());
-
-    Some(Snapshot { change_count, text })
+    let is_private = is_private_types(&types);
+    Some(PasteboardProbe {
+        change_count,
+        types,
+        is_private,
+    })
 }
 
-pub fn set_clipboard(text: &str) {
+#[allow(dead_code)] // NOTE(AI): poller recheck wired in a later task.
+pub fn current_change_count() -> isize {
+    NSPasteboard::generalPasteboard().changeCount()
+}
+
+/// Second phase: decode the content selected by `content_intent`.
+///
+/// Falls back to text when a file or image representation cannot be decoded,
+/// and never returns partial rich-media data.
+pub fn read_content(probe: &PasteboardProbe) -> Option<ClipboardContent> {
+    if probe.is_private {
+        return None;
+    }
     let pasteboard = NSPasteboard::generalPasteboard();
-    pasteboard.clearContents();
-    let ns_text = NSString::from_str(text);
-    // SAFETY: constant pasteboard type provided by AppKit.
+
+    match content_intent(&probe.types) {
+        ContentIntent::Files => {
+            let files = read_files(&pasteboard);
+            if !files.is_empty() {
+                return Some(ClipboardContent::Files(files));
+            }
+            if let Some(image) = read_image(&pasteboard) {
+                return Some(ClipboardContent::Image(image));
+            }
+            read_text(&pasteboard).map(ClipboardContent::Text)
+        }
+        ContentIntent::Image => {
+            if let Some(image) = read_image(&pasteboard) {
+                return Some(ClipboardContent::Image(image));
+            }
+            read_text(&pasteboard).map(ClipboardContent::Text)
+        }
+        ContentIntent::Text => read_text(&pasteboard).map(ClipboardContent::Text),
+        ContentIntent::None => None,
+    }
+}
+
+fn read_text(pasteboard: &NSPasteboard) -> Option<String> {
     let string_type = unsafe { NSPasteboardTypeString };
-    let _ = pasteboard.setString_forType(&ns_text, string_type);
+    pasteboard
+        .stringForType(string_type)
+        .map(|s| s.to_string())
+        .filter(|s| !s.trim().is_empty())
+}
+
+fn read_files(pasteboard: &NSPasteboard) -> Vec<FileRef> {
+    let file_type = unsafe { NSPasteboardTypeFileURL };
+    let mut files = Vec::new();
+
+    if let Some(items) = pasteboard.pasteboardItems() {
+        for item in items.iter() {
+            if let Some(url) = item.stringForType(file_type) {
+                if let Ok(file) = FileRef::from_url(&url.to_string()) {
+                    files.push(file);
+                }
+            }
+            if files.len() >= MAX_FILE_REFS {
+                break;
+            }
+        }
+    }
+
+    if files.is_empty() {
+        if let Some(url) = pasteboard.stringForType(file_type) {
+            if let Ok(file) = FileRef::from_url(&url.to_string()) {
+                files.push(file);
+            }
+        }
+    }
+
+    files.truncate(MAX_FILE_REFS);
+    files
+}
+
+fn read_image(pasteboard: &NSPasteboard) -> Option<PngImage> {
+    let png_type = unsafe { NSPasteboardTypePNG };
+    if let Some(data) = pasteboard.dataForType(png_type) {
+        let bytes = data.to_vec();
+        if let Some((width, height)) = png_dimensions(&data) {
+            return Some(PngImage {
+                bytes,
+                width,
+                height,
+            });
+        }
+    }
+
+    let tiff_type = unsafe { NSPasteboardTypeTIFF };
+    let data = pasteboard.dataForType(tiff_type)?;
+    png_from_tiff(&data)
+}
+
+fn png_dimensions(data: &NSData) -> Option<(u32, u32)> {
+    let rep = NSBitmapImageRep::imageRepWithData(data)?;
+    let width = rep.pixelsWide();
+    let height = rep.pixelsHigh();
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some((width as u32, height as u32))
+}
+
+fn png_from_tiff(data: &NSData) -> Option<PngImage> {
+    let rep = NSBitmapImageRep::imageRepWithData(data)?;
+    let width = rep.pixelsWide();
+    let height = rep.pixelsHigh();
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let properties = NSDictionary::new();
+    // SAFETY: NSBitmapImageRepPropertyKey / AnyObject are the documented
+    // dictionary types for this call, and an empty dictionary is valid.
+    let png = unsafe {
+        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties)
+    }?;
+    Some(PngImage {
+        bytes: png.to_vec(),
+        width: width as u32,
+        height: height as u32,
+    })
+}
+
+/// Process-wide write gate.  Writers hold this from `clearContents` through
+/// reading the final change count so the poller can never observe a half-write
+/// or attribute a pasted value to the user.
+static CLIPBOARD_GATE: Mutex<()> = Mutex::new(());
+
+pub struct ClipboardWriter {
+    _guard: MutexGuard<'static, ()>,
+}
+
+pub fn begin_write() -> ClipboardWriter {
+    ClipboardWriter {
+        _guard: CLIPBOARD_GATE
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()),
+    }
+}
+
+impl ClipboardWriter {
+    pub fn set_text(&self, text: &str) -> isize {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        let ns_text = NSString::from_str(text);
+        let string_type = unsafe { NSPasteboardTypeString };
+        let _ = pasteboard.setString_forType(&ns_text, string_type);
+        pasteboard.changeCount()
+    }
+
+    #[allow(dead_code)] // NOTE(AI): Base64/OCR wiring lands later.
+    pub fn set_concealed_text(&self, text: &str) -> isize {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        let ns_text = NSString::from_str(text);
+        let string_type = unsafe { NSPasteboardTypeString };
+        let _ = pasteboard.setString_forType(&ns_text, string_type);
+        let concealed = NSString::from_str(CONCEALED_TYPE);
+        let _ = pasteboard.setString_forType(&NSString::from_str("1"), &concealed);
+        pasteboard.changeCount()
+    }
+
+    #[allow(dead_code)] // NOTE(AI): image paste lands later.
+    pub fn set_image_png(&self, path: &Path) -> Result<isize, ClipboardError> {
+        let bytes = fs::read(path).map_err(ClipboardError::ReadImage)?;
+        let data = NSData::with_bytes(&bytes);
+        let item = NSPasteboardItem::new();
+        let png_type = unsafe { NSPasteboardTypePNG };
+        if !item.setData_forType(&data, png_type) {
+            return Err(ClipboardError::WriteFailed);
+        }
+        // Best effort: some older apps only accept TIFF.
+        if let Some(tiff) = tiff_from_png(&bytes) {
+            let tiff_type = unsafe { NSPasteboardTypeTIFF };
+            let _ = item.setData_forType(&tiff, tiff_type);
+        }
+        let objects = NSArray::from_retained_slice(&[ProtocolObject::from_retained(item)]);
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        if !pasteboard.writeObjects(&objects) {
+            return Err(ClipboardError::WriteFailed);
+        }
+        Ok(pasteboard.changeCount())
+    }
+
+    #[allow(dead_code)] // NOTE(AI): file paste lands later.
+    pub fn set_file_urls(&self, files: &[FileRef]) -> Result<isize, ClipboardError> {
+        if files.is_empty() {
+            return Err(ClipboardError::InvalidFile);
+        }
+        let mut objects = Vec::with_capacity(files.len());
+        for file in files {
+            let url_string = NSString::from_str(&file.url);
+            if let Some(url) = NSURL::URLWithString(&url_string) {
+                objects.push(ProtocolObject::from_retained(url));
+            }
+        }
+        if objects.is_empty() {
+            return Err(ClipboardError::InvalidFile);
+        }
+        let array = NSArray::from_retained_slice(&objects);
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        if !pasteboard.writeObjects(&array) {
+            return Err(ClipboardError::WriteFailed);
+        }
+        Ok(pasteboard.changeCount())
+    }
+}
+
+#[allow(dead_code)] // NOTE(AI): used by image paste in a later task.
+fn tiff_from_png(png: &[u8]) -> Option<objc2::rc::Retained<NSData>> {
+    let data = NSData::with_bytes(png);
+    let rep = NSBitmapImageRep::imageRepWithData(&data)?;
+    let properties = NSDictionary::new();
+    // SAFETY: same documented dictionary types as `png_from_tiff`.
+    unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::TIFF, &properties) }
+}
+
+/// Legacy text-only view retained until the typed poller is wired in.
+pub fn read_snapshot() -> Option<Snapshot> {
+    let probe = probe()?;
+    let content = read_content(&probe);
+    let text = match content {
+        Some(ClipboardContent::Text(text)) => Some(text),
+        _ => None,
+    };
+    Some(Snapshot {
+        change_count: probe.change_count,
+        text,
+    })
 }
 
 pub fn read_current_text() -> Option<String> {
-    read_snapshot().and_then(|s| s.text)
+    read_snapshot().and_then(|snapshot| snapshot.text)
+}
+
+/// Legacy text write retained until the typed app wiring lands.
+pub fn set_clipboard(text: &str) {
+    let writer = begin_write();
+    let _ = writer.set_text(text);
 }
 
 /// Background poller.  `last_change` lives inside `App` so a self-write can be
@@ -91,7 +401,7 @@ pub fn start(app: Arc<App>) {
             // NOTE(AI): The poller has no run loop, so AppKit autoreleased
             // objects would otherwise never be drained.  One pool per
             // iteration keeps the daemon's footprint flat over long runs.
-            let mut last_change = read_snapshot().map(|s| s.change_count).unwrap_or(-1);
+            let mut last_change = probe().map(|probe| probe.change_count).unwrap_or(-1);
             loop {
                 // SAFETY: NSAutoreleasePool::new has the standard `alloc` +
                 // `init` signature; the retained pool drains on drop.
@@ -153,5 +463,45 @@ mod tests {
             "ORG.NSPASTEBOARD.CONCEALEDTYPE".into()
         ]));
         assert!(is_private_types(&["vendor.concealed-password".into()]));
+    }
+
+    #[test]
+    fn files_win_over_images_and_text() {
+        assert_eq!(
+            content_intent(&[
+                "public.utf8-plain-text".into(),
+                "public.tiff".into(),
+                "public.file-url".into(),
+            ]),
+            ContentIntent::Files
+        );
+    }
+
+    #[test]
+    fn images_win_over_text() {
+        assert_eq!(
+            content_intent(&[
+                "public.utf8-plain-text".into(),
+                "public.tiff".into(),
+            ]),
+            ContentIntent::Image
+        );
+    }
+
+    #[test]
+    fn concealed_types_are_private_even_with_files() {
+        assert!(is_private_types(&[
+            "public.file-url".into(),
+            "org.nspasteboard.ConcealedType".into(),
+        ]));
+    }
+
+    #[test]
+    fn text_intent_is_a_fallback_only() {
+        assert_eq!(
+            content_intent(&["public.utf8-plain-text".into()]),
+            ContentIntent::Text
+        );
+        assert_eq!(content_intent(&["public.html".into()]), ContentIntent::None);
     }
 }
