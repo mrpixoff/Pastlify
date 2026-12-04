@@ -16,6 +16,7 @@ mod accessibility;
 mod app;
 mod autostart;
 mod clipboard;
+mod cache_manager;
 mod hotkey;
 mod menu;
 mod settings_ui;
