@@ -40,7 +40,7 @@ const ACCENT: Color32 = Color32::from_rgb(10, 132, 255); // #0A84FF
 const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
 const ORANGE: Color32 = Color32::from_rgb(255, 159, 10);
 const TRUST_POLL_INTERVAL: Duration = Duration::from_secs(1);
-const WINDOW_HEIGHT: f32 = 385.0;
+const WINDOW_HEIGHT: f32 = 447.0;
 
 struct SettingsApp {
     store: Store,
@@ -345,6 +345,34 @@ impl eframe::App for SettingsApp {
                             }
                         });
                     });
+                    ui.add_space(9.0);
+                    ui.label(
+                        RichText::new(t(lang, "Image cache", "Кэш изображений"))
+                            .size(12.0)
+                            .color(PRIMARY_TEXT),
+                    );
+                    ui.add_space(5.0);
+                    ui.horizontal(|ui| {
+                        // 10240 MB is the widest value; keep the badge from
+                        // reflowing as the slider moves.
+                        let badge_width = 104.0;
+                        let slider_width = (ui.available_width() - badge_width - 8.0).max(60.0);
+                        ui.add_sized(
+                            [slider_width, 20.0],
+                            Slider::new(&mut self.settings.image_cache_limit_mb, 50..=10_240)
+                                .integer()
+                                .step_by(50.0)
+                                .show_value(false),
+                        );
+                        ui.add_space(8.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(badge_width, 24.0),
+                            Layout::centered_and_justified(Direction::LeftToRight),
+                            |ui| {
+                                badge(ui, &format!("{} MB", self.settings.image_cache_limit_mb))
+                            },
+                        );
+                    });
                 });
                 ui.add_space(10.0);
 
@@ -462,7 +490,7 @@ mod tests {
 
     #[test]
     fn settings_window_uses_compact_height() {
-        assert_eq!(WINDOW_HEIGHT, 385.0);
+        assert_eq!(WINDOW_HEIGHT, 447.0);
     }
 
     #[test]
