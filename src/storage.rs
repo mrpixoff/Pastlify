@@ -7,10 +7,13 @@
 //! never leave a half-written JSON document behind.
 
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 pub const APP_SUPPORT_DIR: &str = "Pastlify";
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -60,10 +63,16 @@ pub struct Settings {
     pub autostart: bool,
     #[serde(default)]
     pub language: Language,
+    #[serde(default = "default_image_cache_limit_mb")]
+    pub image_cache_limit_mb: u64,
 }
 
 fn default_long_press_ms() -> u64 {
     300
+}
+
+fn default_image_cache_limit_mb() -> u64 {
+    500
 }
 
 impl Default for Settings {
@@ -73,6 +82,7 @@ impl Default for Settings {
             long_press_ms: 300,
             autostart: false,
             language: Language::En,
+            image_cache_limit_mb: default_image_cache_limit_mb(),
         }
     }
 }
@@ -82,31 +92,231 @@ impl Settings {
     /// file must never make the app unusable.
     pub fn sanitize(&mut self) {
         self.long_press_ms = self.long_press_ms.clamp(150, 600);
+        self.image_cache_limit_mb = self.image_cache_limit_mb.clamp(50, 10_240);
     }
 }
 
+/// A clipboard entry's typed content.  Image bytes never live here: only the
+/// path to a PNG in the image cache does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClipEntry {
-    pub text: String,
-    #[serde(default)]
-    pub created_ms: u64,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ContentPayload {
+    Text { text: String },
+    ImageCachePath { path: PathBuf },
+    FileUrls { files: Vec<FileRef> },
 }
 
-impl ClipEntry {
-    pub fn new(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            created_ms: now_ms(),
+/// Preview length is deliberately longer than the 36-character menu title so
+/// the menu keeps full control of its own truncation.
+const PREVIEW_CHARS: usize = 120;
+
+impl ContentPayload {
+    /// The full text, for text payloads only.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text { text } => Some(text),
+            _ => None,
         }
+    }
+
+    /// A display-only, shortened preview used for menu titles.
+    pub fn preview(&self) -> String {
+        match self {
+            Self::Text { text } => text.chars().take(PREVIEW_CHARS).collect(),
+            // NOTE(AI): capture supplies a language-neutral dimension string.
+            // This is only the fallback for migrated or hand-edited entries.
+            Self::ImageCachePath { .. } => "Image".to_string(),
+            Self::FileUrls { files } => {
+                let Some(first) = files.first() else {
+                    return String::new();
+                };
+                let name = first.display_name();
+                if files.len() > 1 {
+                    format!("{name} +{}", files.len() - 1)
+                } else {
+                    name
+                }
+            }
+        }
+    }
+
+    /// Payload equality used for de-duplication.  Different payload kinds never
+    /// match, even if their previews happen to be identical.
+    pub fn matches(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text { text: left }, Self::Text { text: right }) => left == right,
+            (Self::ImageCachePath { path: left }, Self::ImageCachePath { path: right }) => {
+                left == right
+            }
+            (Self::FileUrls { files: left }, Self::FileUrls { files: right }) => {
+                left.len() == right.len()
+                    && left.iter().zip(right).all(|(a, b)| a.url == b.url)
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRefError;
+
+impl std::fmt::Display for FileRefError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("invalid file reference")
+    }
+}
+
+impl std::error::Error for FileRefError {}
+
+/// A lossless reference to an absolute macOS path.
+///
+/// Serialized as an absolute `file://` URL so arbitrary non-UTF-8 filenames
+/// survive JSON round-trips through percent encoding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRef {
+    /// Canonical percent-encoded absolute file URL.
+    pub url: String,
+}
+
+impl FileRef {
+    pub fn from_path(path: &Path) -> Result<Self, FileRefError> {
+        let bytes = path.as_os_str().as_bytes();
+        if !bytes.starts_with(b"/") {
+            return Err(FileRefError);
+        }
+        Ok(Self {
+            url: format!("file://{}", encode_path_bytes(bytes)),
+        })
+    }
+
+    /// Parse and canonicalize an absolute `file://` URL.  Percent hex is
+    /// normalized to uppercase and unreserved bytes are decoded so two
+    /// spellings of the same path compare equal.
+    pub fn from_url(url: &str) -> Result<Self, FileRefError> {
+        let rest = url.strip_prefix("file://").ok_or(FileRefError)?;
+        if !rest.starts_with('/') {
+            return Err(FileRefError);
+        }
+        let bytes = percent_decode(rest.as_bytes())?;
+        if !bytes.starts_with(b"/") {
+            return Err(FileRefError);
+        }
+        Ok(Self {
+            url: format!("file://{}", encode_path_bytes(&bytes)),
+        })
+    }
+
+    pub fn path(&self) -> Result<PathBuf, FileRefError> {
+        let rest = self.url.strip_prefix("file://").ok_or(FileRefError)?;
+        if !rest.starts_with('/') {
+            return Err(FileRefError);
+        }
+        let bytes = percent_decode(rest.as_bytes())?;
+        Ok(PathBuf::from(OsString::from_vec(bytes)))
+    }
+
+    /// Lossy display name for previews only; never use this for path actions.
+    pub fn display_name(&self) -> String {
+        self.path()
+            .ok()
+            .and_then(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| self.url.clone())
+    }
+}
+
+fn is_unreserved(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
+}
+
+fn hex_digit(value: u8) -> char {
+    if value < 10 {
+        (b'0' + value) as char
+    } else {
+        (b'A' + (value - 10)) as char
+    }
+}
+
+fn encode_path_bytes(bytes: &[u8]) -> String {
+    let mut encoded = String::with_capacity(bytes.len());
+    for &byte in bytes {
+        // Keep `/` as the path separator; everything else that is not an
+        // RFC 3986 unreserved character is percent-encoded as uppercase hex.
+        if byte == b'/' || is_unreserved(byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push('%');
+            encoded.push(hex_digit(byte >> 4));
+            encoded.push(hex_digit(byte & 0x0F));
+        }
+    }
+    encoded
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(bytes: &[u8]) -> Result<Vec<u8>, FileRefError> {
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let high = bytes.get(index + 1).copied().and_then(hex_value);
+            let low = bytes.get(index + 2).copied().and_then(hex_value);
+            let (Some(high), Some(low)) = (high, low) else {
+                return Err(FileRefError);
+            };
+            decoded.push((high << 4) | low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    Ok(decoded)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryItem {
+    pub id: Uuid,
+    #[serde(default)]
+    pub created_ms: u64,
+    pub payload: ContentPayload,
+    #[serde(default)]
+    pub preview_text: String,
+}
+
+impl HistoryItem {
+    pub fn new(payload: ContentPayload) -> Self {
+        let preview_text = payload.preview();
+        Self {
+            id: Uuid::new_v4(),
+            created_ms: now_ms(),
+            payload,
+            preview_text,
+        }
+    }
+
+    pub fn new_text(text: impl Into<String>) -> Self {
+        Self::new(ContentPayload::Text { text: text.into() })
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     #[serde(default)]
-    pub history: Vec<ClipEntry>,
+    pub history: Vec<HistoryItem>,
     #[serde(default)]
-    pub pinned: Vec<ClipEntry>,
+    pub pinned: Vec<HistoryItem>,
 }
 
 impl History {
@@ -116,6 +326,82 @@ impl History {
             self.history.truncate(HISTORY_LIMIT);
         }
     }
+}
+
+/// Convert one legacy or current JSON entry.  Returns `None` only for entries
+/// that cannot be repaired; a bad id or missing timestamp is repairable.
+fn convert_history_entry(value: &serde_json::Value) -> Option<HistoryItem> {
+    let object = value.as_object()?;
+
+    let payload = if let Some(raw) = object.get("payload") {
+        normalize_payload(serde_json::from_value::<ContentPayload>(raw.clone()).ok()?)?
+    } else {
+        // Legacy text-only entry: { "text": "...", "created_ms": 42 }
+        let text = object.get("text")?.as_str()?;
+        ContentPayload::Text {
+            text: text.to_string(),
+        }
+    };
+
+    let id = object
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|raw| Uuid::parse_str(raw).ok())
+        .unwrap_or_else(Uuid::new_v4);
+    let created_ms = object
+        .get("created_ms")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let preview_text = object
+        .get("preview_text")
+        .and_then(serde_json::Value::as_str)
+        .filter(|preview| !preview.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| payload.preview());
+
+    Some(HistoryItem {
+        id,
+        created_ms,
+        payload,
+        preview_text,
+    })
+}
+
+/// Validate a payload that came from disk.  Relative image paths and invalid
+/// file URLs are skipped instead of becoming readable content sources.
+fn normalize_payload(payload: ContentPayload) -> Option<ContentPayload> {
+    match payload {
+        ContentPayload::Text { text } => Some(ContentPayload::Text { text }),
+        ContentPayload::ImageCachePath { path } => path
+            .is_absolute()
+            .then_some(ContentPayload::ImageCachePath { path }),
+        ContentPayload::FileUrls { files } => {
+            let files: Vec<FileRef> = files
+                .into_iter()
+                .filter_map(|file| FileRef::from_url(&file.url).ok())
+                .collect();
+            (!files.is_empty()).then_some(ContentPayload::FileUrls { files })
+        }
+    }
+}
+
+fn convert_history_entries(
+    value: Option<&serde_json::Value>,
+    skipped: &mut usize,
+) -> Vec<HistoryItem> {
+    let Some(serde_json::Value::Array(entries)) = value else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let item = convert_history_entry(entry);
+            if item.is_none() {
+                *skipped += 1;
+            }
+            item
+        })
+        .collect()
 }
 
 pub fn now_ms() -> u64 {
@@ -196,15 +482,46 @@ impl Store {
     }
 
     pub fn load_history(&self) -> History {
-        let mut history = match fs::read(self.history_path()) {
-            Ok(bytes) => serde_json::from_slice::<History>(&bytes).unwrap_or_else(|err| {
-                eprintln!("Pastlify: history.json is corrupt ({err}); starting empty");
-                History::default()
-            }),
-            Err(_) => History::default(),
+        let bytes = match fs::read(self.history_path()) {
+            Ok(bytes) => bytes,
+            Err(_) => return History::default(),
         };
+        // NOTE(AI): parse the container as raw JSON so one malformed entry
+        // cannot make the whole history unreadable.  Only a document that is
+        // not a JSON object is treated as wholly corrupt and backed up.
+        let document = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(document) if document.is_object() => document,
+            Ok(_) => {
+                eprintln!("Pastlify: history.json is not a JSON object; starting empty");
+                self.backup_corrupt_history();
+                return History::default();
+            }
+            Err(err) => {
+                eprintln!("Pastlify: history.json is corrupt ({err}); starting empty");
+                self.backup_corrupt_history();
+                return History::default();
+            }
+        };
+
+        let mut skipped = 0;
+        let mut history = History {
+            history: convert_history_entries(document.get("history"), &mut skipped),
+            pinned: convert_history_entries(document.get("pinned"), &mut skipped),
+        };
+        if skipped > 0 {
+            eprintln!("Pastlify: skipped {skipped} malformed history entries");
+        }
+
+        // Pins are authoritative: the same payload must never also occupy a
+        // numbered normal-history slot.
+        let (normal, pinned) = (&mut history.history, &history.pinned);
+        normal.retain(|item| !pinned.iter().any(|pin| pin.payload.matches(&item.payload)));
         history.trim();
         history
+    }
+
+    fn backup_corrupt_history(&self) {
+        let _ = fs::copy(self.history_path(), self.root.join("history.corrupt.json"));
     }
 
     pub fn save_history(&self, history: &History) -> io::Result<()> {
@@ -332,9 +649,9 @@ mod tests {
         store.ensure_dir().unwrap();
         let oversized = History {
             history: (0..12)
-                .map(|index| ClipEntry::new(format!("entry-{index}")))
+                .map(|index| HistoryItem::new_text(format!("entry-{index}")))
                 .collect(),
-            pinned: vec![ClipEntry::new("pinned")],
+            pinned: vec![HistoryItem::new_text("pinned")],
         };
         // NOTE(AI): write the legacy document directly. save_history() already
         // trims, so using it here would make this test vacuously pass.
@@ -347,7 +664,7 @@ mod tests {
 
         let loaded = store.load_history();
         assert_eq!(loaded.history.len(), HISTORY_LIMIT);
-        assert_eq!(loaded.history[0].text, "entry-0");
+        assert_eq!(loaded.history[0].preview_text, "entry-0");
         assert_eq!(loaded.pinned.len(), 1);
         let _ = fs::remove_dir_all(store.root());
     }
@@ -356,8 +673,8 @@ mod tests {
     fn history_roundtrip() {
         let store = test_store("history");
         let history = History {
-            history: vec![ClipEntry::new("hello"), ClipEntry::new("world")],
-            pinned: vec![ClipEntry::new("pinned")],
+            history: vec![HistoryItem::new_text("hello"), HistoryItem::new_text("world")],
+            pinned: vec![HistoryItem::new_text("pinned")],
         };
         store.save_history(&history).unwrap();
         assert_eq!(store.load_history(), history);
@@ -389,5 +706,82 @@ mod tests {
         assert_eq!(store.load_settings(), Settings::default());
         assert!(store.root().join("settings.corrupt.json").exists());
         let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn migrates_text_only_history_and_pins() {
+        let store = test_store("migrate-text");
+        store.ensure_dir().unwrap();
+        fs::write(
+            store.history_path(),
+            r#"{"history":[{"text":"old","created_ms":42}],"pinned":[{"text":"pin"}]}"#,
+        )
+        .unwrap();
+
+        let history = store.load_history();
+        assert_eq!(history.history.len(), 1);
+        assert_eq!(history.history[0].created_ms, 42);
+        assert!(matches!(
+            &history.history[0].payload,
+            ContentPayload::Text { text } if text == "old"
+        ));
+        assert_eq!(history.pinned.len(), 1);
+    }
+
+    #[test]
+    fn migration_skips_only_the_bad_entry() {
+        let store = test_store("migrate-bad");
+        store.ensure_dir().unwrap();
+        fs::write(
+            store.history_path(),
+            r#"{"history":[
+                {"id":"not-a-uuid","payload":{"kind":"text","text":"keep"}},
+                {"payload":{"kind":"future_payload"}}
+            ],"pinned":[]}"#,
+        )
+        .unwrap();
+
+        let history = store.load_history();
+        assert_eq!(history.history.len(), 1);
+        assert_eq!(history.history[0].preview_text, "keep");
+    }
+
+    #[test]
+    fn migration_removes_pins_from_normal_history() {
+        let store = test_store("migrate-pin-dup");
+        store.ensure_dir().unwrap();
+        fs::write(
+            store.history_path(),
+            r#"{"history":[{"text":"same"}],"pinned":[{"text":"same"}]}"#,
+        )
+        .unwrap();
+
+        let history = store.load_history();
+        assert!(history.history.is_empty());
+        assert_eq!(history.pinned.len(), 1);
+    }
+
+    #[test]
+    fn file_ref_round_trips_non_utf8_path() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+        let raw = OsString::from_vec(b"/tmp/na\xFFme".to_vec());
+        let file = FileRef::from_path(Path::new(&raw)).unwrap();
+        let path = file.path().unwrap();
+        assert_eq!(path.as_os_str().as_bytes(), raw.as_os_str().as_bytes());
+        assert!(file.url.starts_with("file:///"));
+    }
+
+    #[test]
+    fn cache_limit_defaults_and_clamps() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.image_cache_limit_mb, 500);
+        settings.image_cache_limit_mb = 0;
+        settings.sanitize();
+        assert_eq!(settings.image_cache_limit_mb, 50);
+        settings.image_cache_limit_mb = 99_999;
+        settings.sanitize();
+        assert_eq!(settings.image_cache_limit_mb, 10_240);
     }
 }

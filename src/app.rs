@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use crate::hotkey;
-use crate::storage::{now_ms, ClipEntry, History, Settings, Store};
+use crate::storage::{now_ms, History, HistoryItem, Settings, Store};
 
 const MAX_CLIP_CHARS: usize = 200_000;
 const SELF_WRITE_TTL_MS: u64 = 3_000;
@@ -136,18 +136,26 @@ impl App {
                 .history
                 .history
                 .first()
-                .map(|entry| entry.text == text)
+                .and_then(|entry| entry.payload.text())
+                .map(|entry_text| entry_text == text)
                 .unwrap_or(false)
             {
                 return;
             }
             // A pinned snippet must never appear as a duplicate history row.
-            if data.history.pinned.iter().any(|entry| entry.text == text) {
+            if data
+                .history
+                .pinned
+                .iter()
+                .any(|entry| entry.payload.text() == Some(text.as_str()))
+            {
                 return;
             }
             // De-duplicate, moving an existing item to the top.
-            data.history.history.retain(|entry| entry.text != text);
-            data.history.history.insert(0, ClipEntry::new(text));
+            data.history
+                .history
+                .retain(|entry| entry.payload.text() != Some(text.as_str()));
+            data.history.history.insert(0, HistoryItem::new_text(text));
             data.history.trim();
             data.history.clone()
         };
@@ -173,8 +181,13 @@ impl App {
         }
         let history = {
             let mut data = self.data.lock().unwrap();
-            if !data.history.pinned.iter().any(|entry| entry.text == text) {
-                data.history.pinned.insert(0, ClipEntry::new(text));
+            if !data
+                .history
+                .pinned
+                .iter()
+                .any(|entry| entry.payload.text() == Some(text.as_str()))
+            {
+                data.history.pinned.insert(0, HistoryItem::new_text(text));
             }
             data.history.clone()
         };
@@ -238,8 +251,8 @@ mod tests {
         app.record_text("a".into());
         let history = app.history_snapshot();
         assert_eq!(history.history.len(), 2);
-        assert_eq!(history.history[0].text, "a");
-        assert_eq!(store.load_history().history[0].text, "a");
+        assert_eq!(history.history[0].preview_text, "a");
+        assert_eq!(store.load_history().history[0].preview_text, "a");
         let _ = fs::remove_dir_all(store.root());
     }
 
@@ -251,7 +264,7 @@ mod tests {
         }
         let history = app.history_snapshot();
         assert_eq!(history.history.len(), HISTORY_LIMIT);
-        assert_eq!(history.history[0].text, "entry-11");
+        assert_eq!(history.history[0].preview_text, "entry-11");
         let _ = fs::remove_dir_all(store.root());
     }
 
@@ -319,7 +332,7 @@ mod tests {
         store.ensure_dir().unwrap();
         let oversized = History {
             history: (0..12)
-                .map(|index| ClipEntry::new(format!("entry-{index}")))
+                .map(|index| HistoryItem::new_text(format!("entry-{index}")))
                 .collect(),
             pinned: vec![],
         };

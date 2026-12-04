@@ -37,6 +37,9 @@ objc2-app-kit = { version = "0.3", features = [
     "NSMenu",
     "NSMenuItem",
     "NSPasteboard",
+    "NSPasteboardItem",
+    "NSBitmapImageRep",
+    "NSImageRep",
     "NSImage",
     "NSWorkspace",
     "NSRunningApplication",
@@ -56,11 +59,21 @@ objc2-app-kit = { version = "0.3", features = [
 ] }
 core-graphics = "0.25"
 core-foundation = "0.10"
+objc2-core-foundation = "0.3"
+objc2-vision = { version = "0.3", features = [
+    "VNRequestHandler",
+    "VNRecognizeTextRequest",
+    "VNRequest",
+    "VNObservation",
+    "objc2-core-foundation",
+] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.37"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+base64 = "0.22"
 rusqlite = { version = "0.43", features = ["bundled"] }
 dispatch = "0.2"
 libc = "0.2"

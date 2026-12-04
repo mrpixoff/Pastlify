@@ -31,7 +31,7 @@ use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::app;
 use crate::clipboard;
-use crate::storage::{ClipEntry, Language, HISTORY_LIMIT};
+use crate::storage::{HistoryItem, Language, HISTORY_LIMIT};
 
 static PENDING: Mutex<Option<String>> = Mutex::new(None);
 const MENU_TITLE_CHARS: usize = 36;
@@ -242,7 +242,7 @@ fn truncate_with_prefix(prefix: &str, text: &str) -> String {
 }
 
 /// Newest-first history entries shown in the caret menu (at most nine).
-fn caret_history(history: &[ClipEntry]) -> &[ClipEntry] {
+fn caret_history(history: &[HistoryItem]) -> &[HistoryItem] {
     &history[..history.len().min(HISTORY_LIMIT)]
 }
 
@@ -301,28 +301,31 @@ fn separator(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 fn build_history_menu(
     mtm: MainThreadMarker,
     target: &MenuTarget,
-    pinned: &[ClipEntry],
-    history: &[ClipEntry],
+    pinned: &[HistoryItem],
+    history: &[HistoryItem],
 ) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Pastlify"));
     menu.setAutoenablesItems(false);
 
     let visible_history = caret_history(history);
-    let add_entry = |entry: &ClipEntry, prefix: &str, key: &str| {
+    let add_entry = |entry: &HistoryItem, prefix: &str, key: &str| {
         let title = if prefix.is_empty() {
-            truncate_menu_title(&entry.text)
+            truncate_menu_title(&entry.preview_text)
         } else {
-            truncate_with_prefix(prefix, &entry.text)
+            truncate_with_prefix(prefix, &entry.preview_text)
         };
+        // NOTE(AI): this task still only records text.  Typed menu actions are
+        // added in a later task; non-text payloads are not captured yet.
+        let payload = entry.payload.text().unwrap_or_default();
         let menu_item = item(
             mtm,
             target,
             &title,
             sel!(selectEntry:),
             key,
-            Some(&entry.text),
+            Some(payload),
             NSEventModifierFlags::empty(),
-            Some(&entry.text),
+            Some(payload),
         );
         menu.addItem(&menu_item);
     };
@@ -546,19 +549,19 @@ mod tests {
 
     #[test]
     fn caret_menu_shows_only_newest_nine_history_entries() {
-        let history: Vec<ClipEntry> = (0..12)
-            .map(|index| ClipEntry::new(format!("entry-{index}")))
+        let history: Vec<HistoryItem> = (0..12)
+            .map(|index| HistoryItem::new_text(format!("entry-{index}")))
             .collect();
         let visible = caret_history(&history);
         assert_eq!(visible.len(), HISTORY_LIMIT);
-        assert_eq!(visible.first().unwrap().text, "entry-0");
-        assert_eq!(visible.last().unwrap().text, "entry-8");
+        assert_eq!(visible.first().unwrap().preview_text, "entry-0");
+        assert_eq!(visible.last().unwrap().preview_text, "entry-8");
     }
 
     #[test]
     fn all_normal_entries_are_reachable_with_digits_one_to_nine() {
-        let history: Vec<ClipEntry> = (0..HISTORY_LIMIT + 3)
-            .map(|index| ClipEntry::new(format!("entry-{index}")))
+        let history: Vec<HistoryItem> = (0..HISTORY_LIMIT + 3)
+            .map(|index| HistoryItem::new_text(format!("entry-{index}")))
             .collect();
         let visible = caret_history(&history);
         let keys: Vec<String> = (0..visible.len()).map(quick_slot_key).collect();
