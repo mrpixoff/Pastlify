@@ -3,6 +3,33 @@
 ## Статус проекта
 `Опубликовано` — публичная бета `v0.1.0-beta` доступна в `mrpixoff/Pastlify`: `main` запушен, GitHub Pre-release опубликован с DMG. Финальная фаза завершена: слайдер лимита истории удалён, глубина обычной истории зафиксирована на 9, окно настроек уплотнено до 360×385, баннеры/скриншоты/README пересозданы, DMG пересобран и загружен в релиз. Дополнительно закрыт пробел в оформлении README: добавлены демонстрации нативного меню у каретки `demo-en.png` / `demo-ru.png` 840×460, а скриншоты настроек перемещены ниже списков фич, перед секциями установки. Финальная верификация: `cargo test` **61/61 pass**, `cargo build --release` без предупреждений, `bash -n build_app.sh` OK, `python3 -m py_compile scripts/make_assets.py` OK, `plutil -lint` OK, `codesign --verify --deep --strict` valid для `build/Pastlify.app`, `/Applications/Pastlify.app` и внутри DMG; образ смонтирован. Размеры: бинарник 2.9M, каждый бандл 3.1M, DMG 2.3M. Геометрия текста во всех капсулах проверена OCR/Vision: **11/11 PASS**; новые демо — **0 пересечений** в 33 (EN) и 32 (RU) OCR-боксах, активная строка имеет ровно `#0A84FF`. Изменение только документационное, поэтому DMG не пересобирался. SHA-256 текущего DMG: `b4d6af38b7b81c54f7385d413f52fbf71adb146dd107ce3de27eabd075383828`.
 
+## Фаза rich media (текущая ветка)
+`feature/rich-media` расширяет Pastlify до текста, изображений и файлов, сохраняя нативное поведение и низкое потребление памяти. Работа выполнена в изолированном worktree `/Users/aayulin/Pastlify-rich-media`; `main` не изменялся.
+
+### Реализовано
+- **Типизированная модель.** `ContentPayload::{Text, ImageCachePath, FileUrls}` и `HistoryItem` в `storage.rs`; старый text-only `history.json` мигрирует прозрачно, битые записи пропускаются по одной. `FileRef` хранит абсолютный percent-encoded `file://` URL, поэтому non-UTF-8 имена переживают JSON. `HISTORY_LIMIT = 9`, pinned-записи по-прежнему отдельно и без цифр.
+- **Rich clipboard.** `clipboard.rs` делает дешёвый probe (change count + types + privacy), затем decode. Приоритет: `public.file-url` → `public.png`/`public.tiff` → обычный текст. PNG сохраняется как есть, TIFF конвертируется через `NSBitmapImageRep`. Запись идёт через process-wide gate: текст, concealed-текст, PNG+TIFF и массив `file://` URL. Self-write подавляется по change count, а не по тексту.
+- **Кэш изображений.** `cache_manager.rs` хранит PNG по UUID v5 от содержимого в `~/Library/Caches/Pastlify/images`; `history.json` содержит только путь. LRU-cleanup по mtime удаляет только `.png`, не трогает чужие файлы, свежие temp-файлы и изображения из history/pinned. Лимит по умолчанию 500 МБ, диапазон 50–10240 МБ.
+- **Таблицы и файлы.** `transformers.rs` консервативно определяет TSV/CSV/GitHub Markdown и конвертирует в RFC 4180 CSV, GFM Markdown или JSON-массив объектов. Там же относительный путь (валидный не-root `$PWD`, иначе `$HOME`), имя файла и Base64. Base64 не имеет искусственного лимита; предупреждение показывается только выше 100 МиБ (`104_857_600`).
+- **Меню.** `menu.rs` строит прямые rich-строки с префиксами `🖼`/`📄` и ленивыми нативными иконками; рядом — indented action-submenu: таблица (CSV/Markdown/JSON), изображение (Paste Original, Extract Text), файлы (Paste File Reference, Relative Path, Filename, Base64 только для одного файла). Цифры `1`–`9` остаются только у прямых history-строк. Действие кодируется в `representedObject` как `uuid|action|format` и выполняется после закрытия меню. Все 22 новых EN/RU заголовка и alert-строки добавлены в `MenuTextKey`.
+- **OCR.** `ocr.rs` использует macOS Vision (`VNRecognizeTextRequest`, accurate, language correction, auto-detect, EN/RU seed), сортирует строки top-to-bottom/left-to-right по нормализованным bounding box. Результат добавляется в историю как текст и копируется concealed; ошибки/пустой результат показывают локализованный alert. Работа идёт в фоновом потоке.
+- **Настройки.** В карточку HISTORY добавлен слайдер `Image cache` 50–10240 МБ с шагом 50 и бейджем; высота окна `447.0`.
+
+### Верификация
+- `cargo test` — **115/115 pass**, без предупреждений.
+- `cargo build --release` — успешно, без предупреждений.
+- `cargo fmt --check` не запускался: в toolchain не установлен `rustfmt` (не ошибка кода).
+- `bash -n build_app.sh` — OK; `python3 -m py_compile scripts/make_assets.py` — OK.
+- Staged bundle собран без установки в `/Applications` (чтобы не менять систему из-за unmerged ветки): `plutil -lint` OK, `codesign --verify --deep --strict` — valid, satisfies Designated Requirement. Полный `./build_app.sh` не запускался, потому что он принудительно ставит бандл в `/Applications` и сбрасывает TCC.
+- Ручные GUI-проверки из плана (копирование PNG/TIFF, Finder files, paste в Preview/Notes, OCR EN/RU, warning >100 МБ, eviction/pin, concealed passwords) в этой ветке не выполнялись — требуется интерактивная сессия macOS.
+
+### Принятые риски / заметки
+- Base64 для очень больших файлов может привести к OOM/termination процесса — это осознанно принято; warning не блокирует.
+- macOS вправе очистить `~/Library/Caches/Pastlify/images`; история тогда покажет «Image unavailable».
+- Файлы хранятся ссылками: перемещение/удаление оригинала даёт локализованную ошибку.
+- `cargo clippy` и `rustfmt` в окружении отсутствуют.
+- Перед merge нужно решение пользователя: ветка не мержена и не установлена поверх `/Applications/Pastlify.app`.
+
 ## Выполненные задачи
 
 ### База (до текущей фазы)
