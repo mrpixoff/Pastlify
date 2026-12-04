@@ -179,6 +179,7 @@ pub struct FileRef {
 }
 
 impl FileRef {
+    #[allow(dead_code)] // NOTE(AI): used by tests and capture paths outside the poller.
     pub fn from_path(path: &Path) -> Result<Self, FileRefError> {
         let bytes = path.as_os_str().as_bytes();
         if !bytes.starts_with(b"/") {
@@ -306,6 +307,7 @@ impl HistoryItem {
         }
     }
 
+    #[allow(dead_code)] // NOTE(AI): convenience constructor used by tests/menu fixtures.
     pub fn new_text(text: impl Into<String>) -> Self {
         Self::new(ContentPayload::Text { text: text.into() })
     }

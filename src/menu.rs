@@ -32,7 +32,7 @@ use objc2_foundation::{MainThreadMarker, NSSize, NSString};
 use uuid::Uuid;
 
 use crate::app::{self, App, PasteError};
-use crate::storage::{ContentPayload, FileRef, HistoryItem, Language, HISTORY_LIMIT};
+use crate::storage::{ContentPayload, HistoryItem, Language, HISTORY_LIMIT};
 use crate::transformers::{
     self, detect_table, to_csv, to_json, to_markdown, FileAction, TableFormat, TransformError,
 };
@@ -232,6 +232,7 @@ pub enum MenuAction {
 
 /// The serialized form stored in `representedObject`; kept as an alias so the
 /// encoding is testable without any AppKit objects.
+#[allow(dead_code)] // NOTE(AI): tests address the encoded form by this name.
 pub type MenuActionKey = MenuAction;
 
 impl MenuAction {
@@ -438,6 +439,7 @@ pub fn spawn_settings() {
 
 /// Replace newlines with the standard return glyph and trim the *whole* title
 /// (including any prefix such as 📌) to 36 characters with a trailing ellipsis.
+#[allow(dead_code)] // NOTE(AI): public title helper exercised by the menu tests.
 pub fn truncate_menu_title(text: &str) -> String {
     truncate_with_prefix("", text)
 }
@@ -1150,6 +1152,7 @@ pub fn install_status_item(mtm: MainThreadMarker) -> Retained<NSStatusItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::FileRef;
 
     #[test]
     fn truncates_at_36_characters_including_ellipsis() {

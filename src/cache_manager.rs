@@ -111,11 +111,13 @@ impl ImageCache {
         })
     }
 
+    #[allow(dead_code)] // NOTE(AI): containment-checked reads are used by tests.
     pub fn load(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.ensure_inside(path)?;
         fs::read(path)
     }
 
+    #[allow(dead_code)] // NOTE(AI): LRU touch is used by tests and future previews.
     pub fn touch(&self, path: &Path) -> io::Result<()> {
         self.ensure_inside(path)?;
         let _guard = self
@@ -233,6 +235,7 @@ impl ImageCache {
         file.set_modified(SystemTime::now())
     }
 
+    #[allow(dead_code)] // NOTE(AI): shared by load/touch and covered via those tests.
     fn ensure_inside(&self, path: &Path) -> io::Result<()> {
         if !path.is_absolute() {
             return Err(outside_cache_error());
@@ -249,6 +252,7 @@ impl ImageCache {
     }
 }
 
+#[allow(dead_code)] // NOTE(AI): paired with ensure_inside and covered by its tests.
 fn outside_cache_error() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
