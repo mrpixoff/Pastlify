@@ -96,13 +96,6 @@ impl std::fmt::Display for ClipboardError {
 
 impl std::error::Error for ClipboardError {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Snapshot {
-    pub change_count: isize,
-    /// `None` means the entry is private, rich-media-only, or empty.
-    pub text: Option<String>,
-}
-
 pub fn is_private_types(types: &[String]) -> bool {
     types.iter().any(|t| {
         PRIVATE_TYPES
@@ -368,30 +361,6 @@ fn tiff_from_png(png: &[u8]) -> Option<objc2::rc::Retained<NSData>> {
     unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::TIFF, &properties) }
 }
 
-/// Legacy text-only view retained until the typed poller is wired in.
-pub fn read_snapshot() -> Option<Snapshot> {
-    let probe = probe()?;
-    let content = read_content(&probe);
-    let text = match content {
-        Some(ClipboardContent::Text(text)) => Some(text),
-        _ => None,
-    };
-    Some(Snapshot {
-        change_count: probe.change_count,
-        text,
-    })
-}
-
-pub fn read_current_text() -> Option<String> {
-    read_snapshot().and_then(|snapshot| snapshot.text)
-}
-
-/// Legacy text write retained until the typed app wiring lands.
-pub fn set_clipboard(text: &str) {
-    let writer = begin_write();
-    let _ = writer.set_text(text);
-}
-
 /// Background poller.  `last_change` lives inside `App` so a self-write can be
 /// acknowledged without re-adding it to history.
 pub fn start(app: Arc<App>) {
@@ -411,17 +380,39 @@ pub fn start(app: Arc<App>) {
                 // Cheap mtime check; this is how the daemon learns about
                 // settings saved by the separate `--settings` process.
                 app.maybe_reload_settings();
+                // Startup, history trim, pin/unpin, and limit changes all ask
+                // for cleanup; the scan runs here, off the main thread.
+                app.cleanup_if_due();
 
-                if let Some(snapshot) = read_snapshot() {
-                    if snapshot.change_count == last_change {
-                        continue;
-                    }
-                    last_change = snapshot.change_count;
-                    if let Some(text) = snapshot.text {
-                        if !app.is_self_write(&text) {
-                            app.record_text(text);
+                let Some(probe) = probe() else {
+                    continue;
+                };
+                if probe.change_count == last_change {
+                    continue;
+                }
+                // Advance the watermark even for ignored changes so private or
+                // self-written content is never decoded on every tick.
+                last_change = probe.change_count;
+                if probe.is_private || app.is_self_write(probe.change_count) {
+                    continue;
+                }
+
+                let Some(content) = read_content(&probe) else {
+                    continue;
+                };
+                // A newer user copy landed while we were decoding; discard
+                // this snapshot and let the next tick process the new one.
+                if current_change_count() != probe.change_count {
+                    continue;
+                }
+                match content {
+                    ClipboardContent::Text(text) => app.record_text(text),
+                    ClipboardContent::Image(image) => {
+                        if let Err(error) = app.record_image(image) {
+                            eprintln!("Pastlify: {error}");
                         }
                     }
+                    ClipboardContent::Files(files) => app.record_files(files),
                 }
             }
         });

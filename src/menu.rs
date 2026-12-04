@@ -30,7 +30,6 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::app;
-use crate::clipboard;
 use crate::storage::{HistoryItem, Language, HISTORY_LIMIT};
 
 static PENDING: Mutex<Option<String>> = Mutex::new(None);
@@ -125,9 +124,7 @@ define_class!(
 
         #[unsafe(method(pinCurrent:))]
         fn pin_current(&self, _sender: &NSMenuItem) {
-            if let Some(text) = clipboard::read_current_text() {
-                app::global().pin_text(text);
-            }
+            let _ = app::global().pin_current();
         }
 
         #[unsafe(method(unpinAll:))]
