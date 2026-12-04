@@ -5,6 +5,11 @@
 //! text limit.  Detection is deliberately conservative: a false "table" menu
 //! would paste mangled prose over the user's selection.
 
+use std::io::{self, Read};
+use std::path::Path;
+
+use base64::Engine as _;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // NOTE(AI): consumed by the rich menu in a later task.
 pub enum TableFormat {
@@ -418,6 +423,147 @@ fn json_keys(headers: &[String]) -> Vec<String> {
     keys
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // NOTE(AI): consumed by the rich menu in a later task.
+pub enum FileAction {
+    RelativePath,
+    Filename,
+    Base64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PathActionError {
+    NotUtf8,
+    Missing,
+}
+
+impl std::fmt::Display for PathActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotUtf8 => f.write_str("path is not valid UTF-8"),
+            Self::Missing => f.write_str("path has no file name"),
+        }
+    }
+}
+
+impl std::error::Error for PathActionError {}
+
+#[derive(Debug)]
+pub enum EncodeError {
+    Open(io::Error),
+    Read(io::Error),
+    TooLarge,
+    Allocation,
+}
+
+impl std::fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open(error) => write!(f, "could not open file: {error}"),
+            Self::Read(error) => write!(f, "could not read file: {error}"),
+            Self::TooLarge => f.write_str("file is too large to encode"),
+            Self::Allocation => f.write_str("not enough memory to encode file"),
+        }
+    }
+}
+
+impl std::error::Error for EncodeError {}
+
+/// Relative path when the file is under the chosen base, otherwise absolute.
+///
+/// The daemon cannot discover the active terminal's CWD, so `$PWD` is used only
+/// when it is a real, non-root directory inherited from the launching shell.
+/// `$HOME` is the predictable fallback.
+pub fn relative_path(
+    path: &Path,
+    pwd: Option<&Path>,
+    home: &Path,
+) -> Result<String, PathActionError> {
+    let base = match pwd {
+        Some(candidate)
+            if candidate.is_absolute() && candidate != Path::new("/") && candidate.is_dir() =>
+        {
+            candidate
+        }
+        _ => home,
+    };
+    let relative = path.strip_prefix(base).unwrap_or(path);
+    let relative = if relative.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        relative
+    };
+    relative
+        .to_str()
+        .map(str::to_string)
+        .ok_or(PathActionError::NotUtf8)
+}
+
+pub fn filename(path: &Path) -> Result<String, PathActionError> {
+    match path.file_name() {
+        Some(name) => name
+            .to_str()
+            .map(str::to_string)
+            .ok_or(PathActionError::NotUtf8),
+        None => Err(PathActionError::Missing),
+    }
+}
+
+/// Absolute Base64 of a file.  There is deliberately no size cap: the user
+/// accepted the possibility of an allocation abort for extreme files.  Errors
+/// are still reported instead of panicking where the allocator allows it.
+pub fn encode_file_base64(path: &Path) -> Result<String, EncodeError> {
+    let metadata = std::fs::metadata(path).map_err(EncodeError::Open)?;
+    if metadata.is_dir() {
+        return Err(EncodeError::Open(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path is a directory",
+        )));
+    }
+    let expected = usize::try_from(metadata.len()).map_err(|_| EncodeError::TooLarge)?;
+
+    let mut file = std::fs::File::open(path).map_err(EncodeError::Open)?;
+    let mut input = Vec::new();
+    input
+        .try_reserve_exact(expected)
+        .map_err(|_| EncodeError::Allocation)?;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(EncodeError::Read)?;
+        if read == 0 {
+            break;
+        }
+        input
+            .try_reserve(read)
+            .map_err(|_| EncodeError::Allocation)?;
+        input.extend_from_slice(&buffer[..read]);
+    }
+
+    if input.is_empty() {
+        return Ok(String::new());
+    }
+
+    let encoded_len = input
+        .len()
+        .checked_add(2)
+        .and_then(|len| (len / 3).checked_mul(4))
+        .ok_or(EncodeError::TooLarge)?;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(encoded_len)
+        .map_err(|_| EncodeError::Allocation)?;
+    output.resize(encoded_len, 0);
+    let written = base64::engine::general_purpose::STANDARD
+        .encode_slice(&input, &mut output)
+        .map_err(|_| EncodeError::Allocation)?;
+    output.truncate(written);
+    String::from_utf8(output).map_err(|_| EncodeError::Allocation)
+}
+
+pub fn base64_warning_threshold() -> u64 {
+    104_857_600
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +678,94 @@ mod tests {
         assert_eq!(to_json(&table).unwrap().trim(), "[]");
         assert_eq!(to_csv(&table).unwrap(), "a,b");
         assert_eq!(to_markdown(&table).unwrap(), "| a | b |\n| --- | --- |");
+    }
+
+    #[test]
+    fn relative_path_prefers_valid_pwd() {
+        let root = std::env::temp_dir().join(format!("pastlify-path-{}", std::process::id()));
+        let pwd = root.join("project");
+        let path = pwd.join("src/main.rs");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert_eq!(
+            relative_path(&path, Some(&pwd), Path::new("/home/alice")).unwrap(),
+            "src/main.rs"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_or_root_pwd_falls_back_to_home() {
+        let root = std::env::temp_dir().join(format!("pastlify-home-{}", std::process::id()));
+        let home = root.join("alice");
+        let path = home.join("docs/a.txt");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert_eq!(relative_path(&path, None, &home).unwrap(), "docs/a.txt");
+        assert_eq!(
+            relative_path(&path, Some(Path::new("/")), &home).unwrap(),
+            "docs/a.txt"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn path_outside_base_is_absolute() {
+        let path = Path::new("/opt/other/a.txt");
+        assert_eq!(
+            relative_path(path, Some(Path::new("/work")), Path::new("/home/alice")).unwrap(),
+            "/opt/other/a.txt"
+        );
+    }
+
+    #[test]
+    fn filename_handles_unicode_and_no_extension() {
+        assert_eq!(filename(Path::new("/tmp/фото")).unwrap(), "фото");
+        assert_eq!(filename(Path::new("/tmp/README")).unwrap(), "README");
+    }
+
+    #[test]
+    fn filename_rejects_non_utf8() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let raw = OsString::from_vec(b"/tmp/na\xFFme".to_vec());
+        assert!(matches!(
+            filename(Path::new(&raw)),
+            Err(PathActionError::NotUtf8)
+        ));
+    }
+
+    #[test]
+    fn base64_round_trips_small_file() {
+        let path = std::env::temp_dir().join(format!("pastlify-b64-{}", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        assert_eq!(encode_file_base64(&path).unwrap(), "aGVsbG8=");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn base64_of_empty_file_is_empty() {
+        let path = std::env::temp_dir().join(format!("pastlify-b64-empty-{}", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(encode_file_base64(&path).unwrap(), "");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn base64_missing_file_is_typed_error() {
+        let path = std::env::temp_dir().join("pastlify-definitely-missing-file");
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(encode_file_base64(&path), Err(EncodeError::Open(_))));
+    }
+
+    #[test]
+    fn base64_directory_is_typed_error() {
+        let path = std::env::temp_dir().join(format!("pastlify-b64-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(matches!(encode_file_base64(&path), Err(EncodeError::Open(_))));
+        let _ = std::fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn warning_threshold_is_100_mib() {
+        assert_eq!(base64_warning_threshold(), 104_857_600);
     }
 }
