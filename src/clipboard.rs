@@ -195,7 +195,7 @@ fn read_files(pasteboard: &NSPasteboard) -> Vec<FileRef> {
     if let Some(items) = pasteboard.pasteboardItems() {
         for item in items.iter() {
             if let Some(url) = item.stringForType(file_type) {
-                if let Ok(file) = FileRef::from_url(&url.to_string()) {
+                if let Some(file) = file_ref_from_url_string(&url.to_string()) {
                     files.push(file);
                 }
             }
@@ -207,7 +207,7 @@ fn read_files(pasteboard: &NSPasteboard) -> Vec<FileRef> {
 
     if files.is_empty() {
         if let Some(url) = pasteboard.stringForType(file_type) {
-            if let Ok(file) = FileRef::from_url(&url.to_string()) {
+            if let Some(file) = file_ref_from_url_string(&url.to_string()) {
                 files.push(file);
             }
         }
@@ -215,6 +215,21 @@ fn read_files(pasteboard: &NSPasteboard) -> Vec<FileRef> {
 
     files.truncate(MAX_FILE_REFS);
     files
+}
+
+/// Resolve Finder's File Reference URL (`file:///.file/id=...`) to a normal
+/// file path before persisting it.  Without this step the history would show
+/// `id=...` and all later actions would fail because that opaque URL is only
+/// valid while the original file reference is alive.
+fn file_ref_from_url_string(raw: &str) -> Option<FileRef> {
+    let ns_string = NSString::from_str(raw);
+    let url = NSURL::URLWithString(&ns_string)?;
+    if !url.isFileURL() {
+        return None;
+    }
+    let file_url = url.filePathURL().or_else(|| url.standardizedURL())?;
+    let path = file_url.path()?;
+    FileRef::from_path(Path::new(&path.to_string())).ok()
 }
 
 fn read_image(pasteboard: &NSPasteboard) -> Option<PngImage> {
@@ -494,5 +509,52 @@ mod tests {
             ContentIntent::Text
         );
         assert_eq!(content_intent(&["public.html".into()]), ContentIntent::None);
+    }
+
+    fn temp_file(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "pastlify-url-{}-{}-{}",
+            name,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, b"x").unwrap();
+        file
+    }
+
+    #[test]
+    fn resolves_regular_file_urls() {
+        let path = temp_file("icon.png");
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap()));
+        let raw = url.absoluteString().unwrap().to_string();
+        let file = file_ref_from_url_string(&raw).expect("regular file URL resolves");
+        assert_eq!(
+            std::fs::canonicalize(file.path().unwrap()).unwrap(),
+            std::fs::canonicalize(&path).unwrap()
+        );
+        assert_eq!(file.display_name(), "icon.png");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn resolves_finder_file_reference_urls_to_real_paths() {
+        let path = temp_file("icon.png");
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap()));
+        let reference = url.fileReferenceURL().expect("file reference URL");
+        let raw = reference.absoluteString().unwrap().to_string();
+        assert!(raw.contains(".file/id="), "unexpected URL: {raw}");
+
+        let file = file_ref_from_url_string(&raw).expect("reference URL resolves");
+        assert_eq!(
+            std::fs::canonicalize(file.path().unwrap()).unwrap(),
+            std::fs::canonicalize(&path).unwrap()
+        );
+        assert_eq!(file.display_name(), "icon.png");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

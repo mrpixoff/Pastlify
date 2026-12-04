@@ -14,6 +14,7 @@ use base64::Engine as _;
 #[allow(dead_code)] // NOTE(AI): consumed by the rich menu in a later task.
 pub enum TableFormat {
     Csv,
+    Tsv,
     Markdown,
     Json,
 }
@@ -348,6 +349,36 @@ fn csv_field(field: &str) -> String {
     }
 }
 
+/// TSV for spreadsheet paste.  Excel, Numbers and Google Sheets split cells on
+/// tabs when the clipboard contains tab-separated text.  Embedded tabs and line
+/// breaks cannot be escaped in TSV, so they are flattened to spaces.
+pub fn to_tsv(table: &Table) -> Result<String, TransformError> {
+    if table.headers.is_empty() {
+        return Err(TransformError::Malformed("empty header row"));
+    }
+    let mut lines = Vec::with_capacity(table.rows.len() + 1);
+    lines.push(tsv_record(&table.headers));
+    for row in &table.rows {
+        let padded: Vec<String> = (0..table.headers.len())
+            .map(|index| row.get(index).cloned().unwrap_or_default())
+            .collect();
+        lines.push(tsv_record(&padded));
+    }
+    Ok(lines.join("\r\n"))
+}
+
+fn tsv_record(cells: &[String]) -> String {
+    cells
+        .iter()
+        .map(|cell| tsv_cell(cell))
+        .collect::<Vec<_>>()
+        .join("\t")
+}
+
+fn tsv_cell(cell: &str) -> String {
+    cell.replace(['\t', '\r', '\n'], " ")
+}
+
 /// GitHub-flavored Markdown.  GFM cells are single-line, so embedded line
 /// breaks are flattened to one space; backslashes and pipes are escaped.
 pub fn to_markdown(table: &Table) -> Result<String, TransformError> {
@@ -644,6 +675,24 @@ mod tests {
     fn csv_quotes_whitespace_and_quotes() {
         let table = table(&[" a ", "q"], &[&["b\"c", ""]]);
         assert_eq!(to_csv(&table).unwrap(), "\" a \",q\r\n\"b\"\"c\",");
+    }
+
+    #[test]
+    fn tsv_output_uses_tabs_and_crlf() {
+        let table = table(&["a", "b"], &[&["1", "2"], &["3", ""]]);
+        assert_eq!(to_tsv(&table).unwrap(), "a\tb\r\n1\t2\r\n3\t");
+    }
+
+    #[test]
+    fn tsv_flattens_embedded_tabs_and_newlines() {
+        let table = table(&["a", "b"], &[&["x\ty", "p\nq\rr"]]);
+        assert_eq!(to_tsv(&table).unwrap(), "a\tb\r\nx y\tp q r");
+    }
+
+    #[test]
+    fn tsv_header_only_is_one_record_without_newline() {
+        let table = table(&["a", "b"], &[]);
+        assert_eq!(to_tsv(&table).unwrap(), "a\tb");
     }
 
     #[test]

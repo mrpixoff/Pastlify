@@ -53,6 +53,7 @@ pub enum MenuTextKey {
     EmptyHistory,
     TableActions,
     ConvertCsv,
+    ConvertTsv,
     ConvertMarkdown,
     ConvertJson,
     ImageActions,
@@ -76,7 +77,7 @@ pub enum MenuTextKey {
 }
 
 impl MenuTextKey {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::ShowHistory,
         Self::PinCurrent,
         Self::ClearHistory,
@@ -86,6 +87,7 @@ impl MenuTextKey {
         Self::EmptyHistory,
         Self::TableActions,
         Self::ConvertCsv,
+        Self::ConvertTsv,
         Self::ConvertMarkdown,
         Self::ConvertJson,
         Self::ImageActions,
@@ -119,6 +121,7 @@ impl MenuTextKey {
             Self::EmptyHistory => "caret.empty_history",
             Self::TableActions => "caret.table_actions",
             Self::ConvertCsv => "caret.convert_csv",
+            Self::ConvertTsv => "caret.convert_tsv",
             Self::ConvertMarkdown => "caret.convert_markdown",
             Self::ConvertJson => "caret.convert_json",
             Self::ImageActions => "caret.image_actions",
@@ -168,6 +171,8 @@ pub fn menu_title(lang: Language, key: MenuTextKey) -> &'static str {
         (Language::Ru, MenuTextKey::TableActions) => "Действия с таблицей",
         (Language::En, MenuTextKey::ConvertCsv) => "Convert to CSV",
         (Language::Ru, MenuTextKey::ConvertCsv) => "Преобразовать в CSV",
+        (Language::En, MenuTextKey::ConvertTsv) => "Paste as TSV",
+        (Language::Ru, MenuTextKey::ConvertTsv) => "Вставить как TSV",
         (Language::En, MenuTextKey::ConvertMarkdown) => "Convert to Markdown",
         (Language::Ru, MenuTextKey::ConvertMarkdown) => "Преобразовать в Markdown",
         (Language::En, MenuTextKey::ConvertJson) => "Convert to JSON",
@@ -275,6 +280,7 @@ impl MenuAction {
 fn table_format_key(format: TableFormat) -> &'static str {
     match format {
         TableFormat::Csv => "csv",
+        TableFormat::Tsv => "tsv",
         TableFormat::Markdown => "markdown",
         TableFormat::Json => "json",
     }
@@ -283,6 +289,7 @@ fn table_format_key(format: TableFormat) -> &'static str {
 fn table_format_from_key(key: &str) -> Option<TableFormat> {
     match key {
         "csv" => Some(TableFormat::Csv),
+        "tsv" => Some(TableFormat::Tsv),
         "markdown" => Some(TableFormat::Markdown),
         "json" => Some(TableFormat::Json),
         _ => None,
@@ -680,6 +687,7 @@ fn add_action_row(
         ActionKind::Table => {
             for (key, format) in [
                 (MenuTextKey::ConvertCsv, TableFormat::Csv),
+                (MenuTextKey::ConvertTsv, TableFormat::Tsv),
                 (MenuTextKey::ConvertMarkdown, TableFormat::Markdown),
                 (MenuTextKey::ConvertJson, TableFormat::Json),
             ] {
@@ -849,6 +857,7 @@ fn transform_entry(app: &App, id: Uuid, format: TableFormat, lang: Language) {
     };
     let result: Result<String, TransformError> = match format {
         TableFormat::Csv => to_csv(&table),
+        TableFormat::Tsv => transformers::to_tsv(&table),
         TableFormat::Markdown => to_markdown(&table),
         TableFormat::Json => to_json(&table),
     };
@@ -880,13 +889,19 @@ fn run_ocr(app: std::sync::Arc<App>, id: Uuid, lang: Language) {
     // Vision is synchronous and can take seconds; never block menu handling.
     std::thread::spawn(move || match crate::ocr::extract_text(&path, lang) {
         Ok(text) => {
+            let line_count = text.lines().count();
             app.record_text(text.clone());
             let _ = app.copy_concealed_text(&text);
+            eprintln!("Pastlify: OCR copied {line_count} line(s) from {}", path.display());
         }
         Err(crate::ocr::OcrError::Empty) => {
+            eprintln!("Pastlify: OCR found no text in {}", path.display());
             show_alert_async(lang, MenuTextKey::NoTextFound)
         }
-        Err(_) => show_alert_async(lang, MenuTextKey::OcrFailed),
+        Err(error) => {
+            eprintln!("Pastlify: OCR failed for {}: {error}", path.display());
+            show_alert_async(lang, MenuTextKey::OcrFailed)
+        }
     });
 }
 
@@ -1328,11 +1343,23 @@ mod tests {
         };
         assert_eq!(MenuActionKey::decode(&key.encode()), Some(key));
 
+        let key = MenuActionKey::Transform {
+            id,
+            format: TableFormat::Tsv,
+        };
+        assert_eq!(MenuActionKey::decode(&key.encode()), Some(key));
+
         let key = MenuActionKey::FileAction {
             id,
             action: FileAction::Base64,
         };
         assert_eq!(MenuActionKey::decode(&key.encode()), Some(key));
+    }
+
+    #[test]
+    fn tsv_menu_string_is_localized() {
+        assert_eq!(menu_title(Language::En, MenuTextKey::ConvertTsv), "Paste as TSV");
+        assert_eq!(menu_title(Language::Ru, MenuTextKey::ConvertTsv), "Вставить как TSV");
     }
 
     #[test]
