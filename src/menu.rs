@@ -546,6 +546,9 @@ fn build_history_menu(
         // SAFETY: `item` stores a strong NSString represented object, and the
         // encoded action is pure ASCII that never collides with status keys.
         let payload = MenuAction::Paste(entry.id).encode();
+        // Text rows keep the full text in the tooltip; rich rows show their
+        // dimension/filename preview.
+        let tooltip = entry.payload.text().unwrap_or(&entry.preview_text);
         let menu_item = item(
             mtm,
             target,
@@ -554,7 +557,7 @@ fn build_history_menu(
             key,
             Some(&payload),
             NSEventModifierFlags::empty(),
-            Some(&entry.preview_text),
+            Some(tooltip),
         );
         apply_row_image(mtm, &menu_item, entry);
         menu.addItem(&menu_item);
