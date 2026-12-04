@@ -19,6 +19,7 @@ mod clipboard;
 mod cache_manager;
 mod hotkey;
 mod menu;
+mod ocr;
 mod settings_ui;
 mod storage;
 mod transformers;
