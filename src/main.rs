@@ -20,6 +20,7 @@ mod hotkey;
 mod menu;
 mod settings_ui;
 mod storage;
+mod transformers;
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
