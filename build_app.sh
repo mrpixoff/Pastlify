@@ -24,6 +24,9 @@ LEGACY_BUNDLE_ID="com.local.pastlify"
 STAGED_APP="$PROJECT_DIR/build/Pastlify.app"
 APP="$INSTALL_DIR/Pastlify.app"
 SYSTEM_APP="/Applications/Pastlify.app"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$PROJECT_DIR/Cargo.toml" | head -n 1)"
+DMG_PATH="$PROJECT_DIR/Pastlify-v${VERSION}-macOS-AppleSilicon.dmg"
+DMG_STAGING="$PROJECT_DIR/build/dmg"
 
 ICON_SOURCE="$PROJECT_DIR/Resources/AppIcon_1024.png"
 ICONSET="$PROJECT_DIR/build/AppIcon.iconset"
@@ -108,10 +111,20 @@ echo "==> clearing stale Accessibility (TCC) entries"
 tccutil reset Accessibility "$BUNDLE_ID" 2>/dev/null || true
 tccutil reset Accessibility "$LEGACY_BUNDLE_ID" 2>/dev/null || true
 
+echo "==> creating release DMG"
+rm -rf "$DMG_STAGING"
+mkdir -p "$DMG_STAGING"
+ditto "$STAGED_APP" "$DMG_STAGING/Pastlify.app"
+ln -s /Applications "$DMG_STAGING/Applications"
+rm -f "$DMG_PATH"
+hdiutil create -volname "Pastlify" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH" >/dev/null
+
 echo "==> done"
 echo "App:        $APP"
 echo "Staged:     $STAGED_APP"
 echo "System:     $SYSTEM_APP"
+echo "Version:    $VERSION"
+echo "DMG:        $DMG_PATH"
 echo "Bundle id:  $BUNDLE_ID"
 echo "Binary:     $STAGED_APP/Contents/MacOS/pastlify"
 echo

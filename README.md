@@ -4,26 +4,26 @@
   <a href="#русский">Русский</a>
 </p>
 
-> **Public Beta · `v0.1.0-beta`** — early release, ad-hoc signed, macOS 13+ (Apple Silicon).
+> **Stable · `v0.2.0`** — rich media release. Native, ad-hoc signed, macOS 13+ (Apple Silicon).
 > On first launch, grant **Accessibility** access in System Settings → Privacy & Security → Accessibility.
 > If macOS says the developer cannot be verified, run `xattr -cr "/Applications/Pastlify.app"` in Terminal.
 >
-> **Публичная бета · `v0.1.0-beta`** — ранняя сборка, ad-hoc подпись, macOS 13+ (Apple Silicon).
+> **Стабильный релиз · `v0.2.0`** — rich media. Нативно, ad-hoc подпись, macOS 13+ (Apple Silicon).
 > При первом запуске выдайте доступ **Универсальному доступу**: Системные настройки → Конфиденциальность и безопасность → Универсальный доступ.
 > Если macOS сообщает, что разработчик не проверен, выполните в Terminal: `xattr -cr "/Applications/Pastlify.app"`.
 
 <a name="english"></a>
 
 <p align="center">
-  <img src="banner.png" alt="Pastlify — clipboard history at your caret" width="100%">
+  <img src="banner.png" alt="Pastlify v0.2.0 — text, images and files right at your caret" width="100%">
 </p>
 
 <p align="center">
-  Lightweight, native macOS clipboard history utility written in Rust. Hold Cmd+V to open a menu right at your text caret — ~11 MB RAM, no Electron.
+  A lightweight, native macOS clipboard manager written in Rust. Hold <b>Cmd+V</b> to open rich clipboard history right at your text caret — text, images, Finder files, offline OCR and instant table converters in one menu.
 </p>
 
 <p align="center">
-  <a href="../../releases"><img src="https://img.shields.io/badge/v0.1.0--beta-Public%20Beta-FF9F0A?style=flat-square" alt="Public beta v0.1.0-beta"></a>
+  <a href="https://github.com/mrpixoff/Pastlify/releases/latest"><img src="https://img.shields.io/github/v/release/mrpixoff/Pastlify?style=flat-square&color=0A84FF&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-1E1E20?style=flat-square&logo=apple&logoColor=F5F5F7" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Rust-native-1E1E20?style=flat-square&logo=rust&logoColor=0A84FF" alt="Native Rust">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1E1E20?style=flat-square" alt="MIT license"></a>
@@ -31,37 +31,35 @@
 
 ## Why Pastlify?
 
-Most clipboard managers are heavy Electron apps that sit in your Dock and eat memory. Pastlify is a native Rust + AppKit utility (`CGEventTap`, `NSPasteboard`, `NSMenu`) built to stay small, predictable, and out of the way.
+Most clipboard managers are heavy Electron apps that sit in your Dock and eat memory. Pastlify is a native Rust + AppKit utility (`CGEventTap`, `NSPasteboard`, `NSMenu`) built to stay small, predictable and out of the way. It stays under **20 MB RAM**, works completely offline and has no telemetry.
 
-![Pastlify caret menu in action](demo-en.png)
+A short `Cmd+V` (or `Ctrl+V`) pastes normally. Hold it for 300 ms and a native menu opens exactly at your caret — with text, image thumbnails, files and contextual actions.
 
-- **Short press vs long press:** a short `Cmd+V` (or `Ctrl+V`) behaves like a normal paste; holding past the threshold (default 300 ms, adjustable 150–600 ms) cancels the paste and opens history at the caret.
-- **Native menu at the caret:** the position comes from the Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), with a mouse-pointer fallback. Pick with the mouse, `↑`/`↓` + `Enter`, or digits `1`–`9`.
-- **Tiny physical footprint:** about **10–11 MB RAM** at rest, measured with `vmmap -summary`. No web engine, no background database, no network code.
-- **Pinned snippets and nine quick slots:** pin the current clipboard from the menu-bar item; Pastlify keeps the last 9 unique entries (text, images, files) plus pinned snippets for instant paste with digits `1`–`9`. Older entries are dropped automatically.
-- **Rich clipboard support:** copy text, images (`PNG`/`TIFF`) and file references from Finder. Images get lazy thumbnails, and every rich row has a sibling actions submenu: paste the original, run OCR, convert a detected table to CSV/TSV/Markdown/JSON, or copy a relative path, filename, or Base64.
-- **Images stay out of JSON:** image bytes live as content-addressed PNGs in `~/Library/Caches/Pastlify/images`, while `history.json` stores only the path. A configurable LRU cache (500 MB by default) is cleaned in the background, but pinned images are never deleted. macOS may purge the cache at any time.
-- **OCR and Base64:** OCR uses the native macOS Vision framework and adds the recognized text to history as a new text entry (a Notification Center banner confirms it is ready to paste with `⌘V`). Tip: press **`Ctrl + Cmd + Shift + 4`** to copy a screenshot straight to the clipboard without saving it to the Desktop. Base64 copies are concealed so they are never re-recorded; files above 100 MiB show a memory warning first. Encoding has no artificial size cap.
-- **Compact caret menu:** pinned snippets are listed above the nine numbered rows; long titles are truncated to 36 characters, newlines are shown as `↵`, and full text stays in the tooltip. Action rows sit below their entry and never take a digit.
-- **Privacy by default:** passwords, concealed, transient, auto-generated, 1Password and Bitwarden clipboard types never pollute history. Plain-text behaviour and the existing privacy filter are unchanged for rich media.
-- **Live settings:** the settings window runs as a short-lived separate process. Accessibility status refreshes once a second; the orange `Grant Access` button turns green `Active` without a restart.
-- **Live localization:** switch between English and Russian and press `Save & Close` — both the status-bar menu and the caret menu update immediately, including the empty-history placeholder.
-- **Native Launch at Login:** backed by a macOS LaunchAgent and kept in sync with the real system state.
-- **Keyboard safety:** the `CGEventTap` re-enables itself after `kCGEventTapDisabledByTimeout`, and a watchdog prevents a stuck modifier key.
-- **Durable local storage:** settings and history are written atomically (temp file + `fsync` + `rename`).
+![Pastlify rich clipboard menu at the caret](demo-en.png)
+
+## What's New in v0.2.0
 
 <p align="center">
-  <img src="screenshot-en.png" alt="Pastlify settings window in English" width="420">
+  <img src="screenshot-en.png" alt="Pastlify rich media menu and settings" width="100%">
 </p>
+
+- **Rich clipboard history.** Copy text, images (`PNG`/`TIFF`) and file references from Finder. Image rows get lazy native thumbnails, file rows get Finder icons, and every rich entry has a contextual actions submenu.
+- **Images with an LRU cache.** Image bytes are stored as content-addressed PNGs in `~/Library/Caches/Pastlify/images`; `history.json` keeps only the path. The cache is 500 MB by default (adjustable 50–10240 MB), cleaned in the background, and pinned images are never evicted.
+- **Offline Vision OCR.** Extract text from any copied screenshot or image with Apple's Vision framework — accurate recognition, language correction, English and Russian. The result is added to history and copied to the clipboard, confirmed by a macOS notification. Tip: press **`Ctrl + Cmd + Shift + 4`** to send a screenshot straight to the clipboard without saving it to the Desktop, then choose **Extract Text (OCR)**.
+- **Instant table converters.** Pastlify detects CSV, TSV and Markdown tables and converts them to **TSV** (perfect for Excel, Numbers and Google Sheets), **CSV**, **Markdown** or **JSON**. Browser/Excel TSV with literal quotes, trailing newlines and 2×2 tables is recognized reliably.
+- **Finder files and Base64.** Finder File Reference URLs (`file:///.file/id=...`) are resolved to real file paths. Copy a **file reference**, **relative path**, **filename** or **Base64** directly from the menu. Files above 100 MiB show a memory warning before encoding.
+- **Everything from 0.1, still fast.** Nine quick slots, pinned snippets, live EN/RU localization, native Launch at Login, safe `CGEventTap` recovery, privacy filtering for passwords/transient entries and atomic JSON storage.
 
 ## Installation
 
-1. Go to the [Releases](../../releases) page and download `Pastlify-v0.1.0-beta-macOS.dmg`.
+1. Go to [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) and download `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`.
 2. Open the disk image and drag **Pastlify.app** into your `/Applications` folder.
-3. Launch the app. macOS will ask for **Accessibility** access — click **Allow**. If the permission dialog does not appear, open System Settings → Privacy & Security → Accessibility and enable Pastlify there. No relaunch is needed: the hotkey checks permission every 1.5 s and starts by itself.
+3. Launch the app. macOS will ask for **Accessibility** access — click **Allow**. If the dialog does not appear, open System Settings → Privacy & Security → Accessibility and enable Pastlify. No relaunch is needed: the hotkey checks permission every 1.5 s and starts by itself.
 4. If the hotkey still does not fire, also check **Input Monitoring**. Optionally enable **Launch at Login** in Settings or from the menu-bar icon.
 
-> Since the app is ad-hoc signed and not notarized, macOS may say the developer cannot be verified. Right-click the app in Applications and select **Open**, or run `xattr -cr "/Applications/Pastlify.app"` in Terminal.
+> **Screenshot tip:** use **`Ctrl + Cmd + Shift + 4`** to copy a screen selection to the clipboard immediately. Then open Pastlify and run **Extract Text (OCR)** — the recognized text is ready to paste with `⌘V`.
+
+> Since the app is ad-hoc signed and not notarized, macOS may say the developer cannot be verified. Right-click the app in Applications and select **Open**, or run `xattr -cr "/Applications/Pastlify.app"` in Terminal before launching.
 
 ## Building from Source
 
@@ -74,7 +72,7 @@ cargo test
 ./build_app.sh
 ```
 
-This compiles the release binary, generates the application bundle with `LSUIElement` enabled (menu bar only, no Dock icon), ad-hoc signs it, clears stale Accessibility entries and installs it to `/Applications/Pastlify.app`. Repository artwork can be regenerated with `python3 scripts/make_assets.py`.
+`build_app.sh` compiles the release binary, creates the `.app` bundle with `LSUIElement` (menu bar only, no Dock icon), ad-hoc signs it, installs it to `/Applications/Pastlify.app` and produces the release image `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`. Repository artwork can be regenerated with `python3 scripts/make_assets.py`.
 
 ## Data & Configuration
 
@@ -85,7 +83,7 @@ All settings and clipboard history are stored locally in standard macOS applicat
 - Image cache: `~/Library/Caches/Pastlify/images/` (500 MB LRU by default, adjustable 50–10240 MB)
 - LaunchAgent: `~/Library/LaunchAgents/com.mrpixoff.pastlify.plist` (only when Launch at Login is enabled)
 
-Writes are atomic and there are no network requests. Passwords and transient clipboard entries are not persisted. Image files are referenced by absolute `file://` URL, so files moved or deleted after copying are reported as missing. The image cache is disposable: macOS may purge it, and cleanup never removes pinned images.
+Writes are atomic and there are no network requests. Passwords, concealed, transient and auto-generated clipboard entries are never persisted. Image files are referenced by absolute `file://` URLs, so files moved or deleted after copying are reported as missing. The image cache is disposable: macOS may purge it, and cleanup never removes pinned images.
 
 ## License
 
@@ -96,46 +94,51 @@ MIT
 <a name="русский"></a>
 
 <p align="center">
-  <img src="banner-ru.png" alt="Pastlify — история буфера у каретки" width="100%">
+  <img src="banner-ru.png" alt="Pastlify v0.2.0 — текст, изображения и файлы прямо у каретки" width="100%">
 </p>
 
 <p align="center">
-  Лёгкая нативная утилита для macOS на Rust: зажмите Cmd+V — и история буфера откроется прямо у текстовой каретки. ~11 МБ ОЗУ, без Electron.
+  Лёгкий нативный менеджер буфера обмена для macOS на Rust. Зажмите <b>Cmd+V</b> — прямо у текстовой каретки откроется rich-история: текст, изображения, файлы Finder, офлайн-OCR и мгновенная конвертация таблиц в одном меню.
+</p>
+
+<p align="center">
+  <a href="https://github.com/mrpixoff/Pastlify/releases/latest"><img src="https://img.shields.io/github/v/release/mrpixoff/Pastlify?style=flat-square&color=0A84FF&label=release" alt="Последний релиз"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-1E1E20?style=flat-square&logo=apple&logoColor=F5F5F7" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Rust-native-1E1E20?style=flat-square&logo=rust&logoColor=0A84FF" alt="Нативный Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1E1E20?style=flat-square" alt="Лицензия MIT"></a>
 </p>
 
 ## Почему Pastlify?
 
-Большинство менеджеров буфера — тяжёлые Electron-приложения, которые висят в Dock и съедают сотни мегабайт памяти. Pastlify — нативное приложение на Rust + AppKit (`CGEventTap`, `NSPasteboard`, `NSMenu`), которое остаётся лёгким и незаметным.
+Большинство менеджеров буфера — тяжёлые Electron-приложения, которые висят в Dock и съедают сотни мегабайт памяти. Pastlify — нативная утилита на Rust + AppKit (`CGEventTap`, `NSPasteboard`, `NSMenu`), которая остаётся лёгкой, предсказуемой и незаметной. Меньше **20 МБ ОЗУ**, полностью офлайн, без телеметрии.
 
-![Меню Pastlify у текстового курсора](demo-ru.png)
+Короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка. Удержание дольше 300 мс открывает нативное меню ровно у каретки — с текстом, миниатюрами изображений, файлами и контекстными действиями.
 
-- **Короткое и долгое нажатие:** короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка; удержание дольше порога (по умолчанию 300 мс, настраивается 150–600 мс) отменяет вставку и открывает историю у каретки.
-- **Нативное меню у каретки:** позиция берётся через Accessibility API (`AXFocusedUIElement` → `AXSelectedTextRange` → `AXBoundsForRange`), с резервным открытием у указателя мыши. Выбор мышью, `↑`/`↓` + `Enter` или цифрами `1`–`9`.
-- **Маленький физический профиль:** около **10–11 МБ ОЗУ** в покое (замер `vmmap -summary`). Никакого веб-движка, фоновой базы данных и сетевого кода.
-- **Закреплённые сниппеты и девять быстрых слотов:** текущий буфер можно закрепить из меню иконки; Pastlify хранит последние 9 уникальных записей (текст, изображения, файлы) плюс закреплённые сниппеты для мгновенной вставки цифрами `1`–`9`. Более старые записи удаляются автоматически.
-- **Поддержка rich media:** копируйте текст, изображения (`PNG`/`TIFF`) и ссылки на файлы из Finder. У изображений есть ленивые миниатюры, а у каждой rich-строки — соседнее подменю действий: вставить оригинал, распознать текст (OCR), преобразовать найденную таблицу в CSV/TSV/Markdown/JSON либо скопировать относительный путь, имя файла или Base64.
-- **Изображения не попадают в JSON:** байты лежат в content-addressed PNG в `~/Library/Caches/Pastlify/images`, а `history.json` хранит только путь. LRU-кэш (по умолчанию 500 МБ) чистится в фоне, но закреплённые изображения не удаляются. macOS может очистить кэш в любой момент.
-- **OCR и Base64:** OCR использует нативный фреймворк macOS Vision и добавляет распознанный текст в историю новой текстовой записью (уведомление macOS подтверждает, что текст готов ко вставке через `⌘V`). Подсказка: нажмите **`Ctrl + Cmd + Shift + 4`**, чтобы скриншот сразу попал в буфер обмена, не сохраняясь на Рабочий стол. Base64 копируется как concealed-текст и не записывается повторно; для файлов больше 100 МиБ сначала показывается предупреждение о памяти. Искусственного ограничения размера кодирования нет.
-- **Компактное меню у каретки:** закреплённые сниппеты перечислены выше девяти пронумерованных строк; длинные заголовки обрезаются до 36 символов, переносы строк показываются как `↵`, полный текст остаётся в tooltip. Строки действий идут под своей записью и не занимают цифры.
-- **Приватность по умолчанию:** пароли, concealed-, transient-, auto-generated-записи, а также типы 1Password и Bitwarden никогда не засоряют историю. Поведение обычного текста и существующий privacy-фильтр для rich media не меняются.
-- **Живые настройки:** окно настроек работает в отдельном короткоживущем процессе. Статус Accessibility обновляется раз в секунду: оранжевая кнопка `Дать доступ` сама становится зелёной `Активно`.
-- **Живая локализация:** переключатель EN/RU и кнопка `Сохранить и закрыть` сразу меняют меню иконки и меню у каретки, включая пункт `История пуста`.
-- **Нативный автозапуск:** через LaunchAgent macOS, состояние синхронизируется с системой.
-- **Защита клавиатуры:** `CGEventTap` сам включается после `kCGEventTapDisabledByTimeout`, а watchdog не даёт модификатору «залипнуть».
-- **Надёжное хранение:** настройки и история записываются атомарно (временный файл + `fsync` + `rename`).
+![Rich-меню Pastlify у каретки](demo-ru.png)
+
+## Что нового в v0.2.0
 
 <p align="center">
-  <img src="screenshot-ru.png" alt="Окно настроек Pastlify на русском" width="420">
+  <img src="screenshot-ru.png" alt="Rich-меню и настройки Pastlify" width="100%">
 </p>
+
+- **Rich-история буфера.** Копируйте текст, изображения (`PNG`/`TIFF`) и ссылки на файлы из Finder. У изображений есть ленивые нативные миниатюры, у файлов — иконки Finder, а у каждой rich-записи — подменю действий.
+- **Изображения с LRU-кэшем.** Байты хранятся как content-addressed PNG в `~/Library/Caches/Pastlify/images`; `history.json` содержит только путь. Кэш по умолчанию 500 МБ (настраивается 50–10240 МБ), чистится в фоне, а закреплённые изображения никогда не удаляются.
+- **Офлайн OCR через Vision.** Распознавайте текст с любого скопированного скриншота или изображения нативным фреймворком Apple Vision — точное распознавание, языковая коррекция, английский и русский. Результат добавляется в историю и копируется в буфер, macOS показывает уведомление. Подсказка: нажмите **`Ctrl + Cmd + Shift + 4`**, чтобы скриншот сразу попал в буфер без сохранения на Рабочий стол, затем выберите **«Извлечь текст (OCR)»**.
+- **Мгновенная конвертация таблиц.** Pastlify распознаёт CSV, TSV и Markdown-таблицы и конвертирует их в **TSV** (идеально для Excel, Numbers и Google Таблиц), **CSV**, **Markdown** или **JSON**. TSV из браузера и Excel с literal-кавычками, хвостовыми переводами строк и таблицами 2×2 определяется надёжно.
+- **Файлы Finder и Base64.** File Reference URL из Finder (`file:///.file/id=...`) разрешаются в реальные пути. Из меню можно скопировать **ссылку на файл**, **относительный путь**, **имя файла** или **Base64**. Для файлов больше 100 МиБ сначала показывается предупреждение о памяти.
+- **Всё из 0.1, по-прежнему быстро.** Девять быстрых слотов, закреплённые сниппеты, живая локализация EN/RU, нативный автозапуск, безопасное восстановление `CGEventTap`, privacy-фильтр для паролей/transient-записей и атомарное JSON-хранилище.
 
 ## Установка
 
-1. Откройте страницу [Releases](../../releases) и скачайте `Pastlify-v0.1.0-beta-macOS.dmg`.
+1. Откройте [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) и скачайте `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`.
 2. Откройте образ диска и перетащите **Pastlify.app** в папку `/Applications`.
 3. Запустите приложение. macOS попросит доступ **Универсальный доступ** — нажмите **Разрешить**. Если диалог не появился, откройте Системные настройки → Конфиденциальность и безопасность → Универсальный доступ и включите Pastlify. Перезапуск не нужен: хоткей проверяет разрешение каждые 1.5 с и включается сам.
 4. Если хоткей всё равно не срабатывает, проверьте также **Мониторинг ввода**. При желании включите **«Запускать при входе в систему»** в настройках или через меню иконки.
 
-> Приложение подписано ad-hoc и не нотаризовано, поэтому macOS может сообщить, что разработчик не проверен. Нажмите правой кнопкой на приложение в Applications и выберите **Открыть**, либо выполните в Terminal: `xattr -cr "/Applications/Pastlify.app"`.
+> **Подсказка для скриншотов:** нажмите **`Ctrl + Cmd + Shift + 4`**, чтобы выделенная область экрана сразу попала в буфер обмена. Затем откройте Pastlify и выберите **«Извлечь текст (OCR)»** — распознанный текст готов ко вставке через `⌘V`.
+
+> Приложение подписано ad-hoc и не нотаризовано, поэтому macOS может сообщить, что разработчик не проверен. Нажмите правой кнопкой на приложение в Applications и выберите **«Открыть»**, либо выполните в Terminal: `xattr -cr "/Applications/Pastlify.app"`.
 
 ## Сборка из исходников
 
@@ -148,7 +151,7 @@ cargo test
 ./build_app.sh
 ```
 
-Скрипт собирает release-бинарник, создаёт `.app`-бандл с `LSUIElement` (только меню-бар, без Dock), подписывает его ad-hoc, сбрасывает устаревшие записи Accessibility и устанавливает готовое приложение в `/Applications/Pastlify.app`. Ассеты репозитория можно пересоздать командой `python3 scripts/make_assets.py`.
+`build_app.sh` собирает release-бинарник, создаёт `.app`-бандл с `LSUIElement` (только меню-бар, без Dock), подписывает его ad-hoc, устанавливает в `/Applications/Pastlify.app` и создаёт релизный образ `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`. Ассеты репозитория пересоздаются командой `python3 scripts/make_assets.py`.
 
 ## Данные и конфигурация
 
@@ -159,7 +162,7 @@ cargo test
 - Кэш изображений: `~/Library/Caches/Pastlify/images/` (LRU на 500 МБ по умолчанию, настраивается 50–10240 МБ)
 - LaunchAgent: `~/Library/LaunchAgents/com.mrpixoff.pastlify.plist` (только при включённом автозапуске)
 
-Запись атомарная, сетевых запросов нет. Пароли и transient-записи не сохраняются. Файлы хранятся как абсолютные `file://`-ссылки, поэтому перемещённый или удалённый файл помечается как отсутствующий. Кэш изображений одноразовый: macOS может его очистить, а фоновый cleanup никогда не удаляет закреплённые изображения.
+Запись атомарная, сетевых запросов нет. Пароли, concealed-, transient- и auto-generated-записи не сохраняются. Файлы хранятся как абсолютные `file://`-ссылки, поэтому перемещённый или удалённый файл помечается как отсутствующий. Кэш изображений одноразовый: macOS может его очистить, а фоновый cleanup никогда не удаляет закреплённые изображения.
 
 ## Лицензия
 

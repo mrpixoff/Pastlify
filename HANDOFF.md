@@ -87,6 +87,13 @@
 - **Верификация.** `python3 -m py_compile scripts/make_assets.py` OK; `python3 scripts/make_assets.py` создал оба PNG; `sips` подтвердил 840×460. Vision OCR на 2× изображениях нашёл числа `1`–`6` в обеих версиях и **0 пересечений** текстовых боксов (EN 33, RU 32); пиксель активной строки в обоих файлах — `#0A84FF`. Проверка вёрстки README прошла.
 - **Публикация.** Изменения запушены в `origin main` одним коммитом `Add caret menu preview images to README` вместе с `demo-en.png`, `demo-ru.png`, `scripts/make_assets.py`, `README.md` и этим файлом. Повторная сборка DMG не нужна: ассеты не входят в `.app`-бандл, код приложения не менялся.
 
+### Релиз v0.2.0 — rich media (текущая фаза)
+- **Merge и версия.** `feature/rich-media` влит в `main` через `--ff-only` (до `8338807`); `Cargo.toml` → `0.2.0`, `Info.plist` → `CFBundleShortVersionString=0.2.0`, `CFBundleVersion=2`.
+- **Тесты и сборка.** `cargo test` — **128 passed, 0 failed, 2 ignored**. `./build_app.sh` собирает release, создаёт `.app`, ad-hoc подписывает, ставит в `/Applications/Pastlify.app`, сбрасывает TCC и теперь сам создаёт `Pastlify-v0.2.0-macOS-AppleSilicon.dmg` (версия читается из `Cargo.toml`; внутри DMG — `Pastlify.app` и симлинк на `/Applications`). Проверены `codesign --verify --deep --strict`, `plutil`, версия бандла `0.2.0` и `hdiutil verify` DMG.
+- **Ассеты.** `scripts/make_assets.py` переписан под rich media: баннеры `1280×360` с бейджем `v0.2.0 · RICH MEDIA`, `social-preview.png` `1280×640`, `screenshot-en/ru.png` `1280×760` (rich-меню с миниатюрой изображения, файлом Finder, выбранной таблицей и подменю конвертации + полное окно настроек), `demo-en/ru.png` `1080×620` (меню у каретки в окне заметок). Палитра прежняя: `#1E1E20` / `#28282C` / `#0A84FF`.
+- **README.** Двуязычный лендинг `v0.2.0`: бейджи release / macOS 13+ / Rust native / MIT, `Why Pastlify?`, подробный `What's New in v0.2.0` (rich history, LRU-кэш изображений, офлайн Vision OCR, конвертеры таблиц, Finder/Base64), установка с подсказкой `Ctrl + Cmd + Shift + 4` и `xattr -cr`, сборка, данные и лицензия. Все ссылки на DMG обновлены.
+- **Публикация.** Коммит релиза в `main`, push `main`, тег `v0.2.0` и GitHub Release с DMG и двуязычными заметками.
+
 ## Текущая проблема / Контекст
 - Известных ошибок нет: все тесты, сборка, подпись, геометрия бейджей и новые демо зелёные; код, ассеты, README, бандл и DMG синхронизированы. README теперь показывает и меню у каретки, и окно настроек без наложения текста.
 - Репозиторий: `https://github.com/mrpixoff/Pastlify` (public, `main`, default branch). Релиз: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta` (pre-release, с обновлённым DMG).

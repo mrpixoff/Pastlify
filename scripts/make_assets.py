@@ -9,11 +9,13 @@ script makes `scripts/make_assets.py` reproducible from the project root.
 
 Outputs (written to the project root):
   icon.png            512x512   downscaled approved app icon
-  banner.png          1280x360  English GitHub banner
-  banner-ru.png       1280x360  Russian GitHub banner
-  social-preview.png  1280x640  social/share preview
-  demo-en.png          840x460   English caret-menu preview
-  demo-ru.png          840x460   Russian caret-menu preview
+  banner.png          1280x360  English GitHub banner (v0.2.0 rich media)
+  banner-ru.png       1280x360  Russian GitHub banner (v0.2.0 rich media)
+  social-preview.png  1280x640  GitHub OpenGraph share card
+  demo-en.png         1080x620  English rich caret-menu preview
+  demo-ru.png         1080x620  Russian rich caret-menu preview
+  screenshot-en.png   1280x760  English rich menu + settings overview
+  screenshot-ru.png   1280x760  Russian rich menu + settings overview
 """
 
 import pathlib
@@ -476,6 +478,280 @@ func drawCaretDemo(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat, ru:
                  font: NSFont.systemFont(ofSize: 10), color: secondaryText)
 }
 
+func drawImageThumb(_ context: NSGraphicsContext, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ H: CGFloat) {
+    let cg = context.cgContext
+    cg.saveGState()
+    let clip = NSBezierPath(roundedRect: box(x, y, size, size, H), xRadius: 6, yRadius: 6)
+    clip.addClip()
+    let sky = NSGradient(colors: [rgb(0x4A9BD1), rgb(0x1E4D6B)])!
+    sky.draw(in: box(x, y, size, size, H), angle: 270)
+    rgb(0xF6D06B).setFill()
+    NSBezierPath(ovalIn: box(x + size - 19, y + 8, 9, 9, H)).fill()
+    fillRect(x, y + size * 0.56, size, size * 0.44, H, rgb(0x2F7D52))
+    fillRect(x, y + size * 0.70, size, size * 0.30, H, rgb(0x3F9A63))
+    rgb(0x235F3E).setFill()
+    NSBezierPath(ovalIn: box(x + size * 0.12, y + size * 0.56, size * 0.42, size * 0.22, H)).fill()
+    cg.restoreGState()
+    strokeRound(x, y, size, size, 6, H, rgb(0xFFFFFF, 0.16))
+}
+
+func drawFileIcon(_ context: NSGraphicsContext, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ H: CGFloat, _ label: String) {
+    fillRound(x, y, size, size, 6, H, rgb(0x3A3A40))
+    fillRound(x + size * 0.18, y + size * 0.10, size * 0.64, size * 0.80, 3, H, rgb(0xE8E8ED))
+    drawTextLine(label, x + size * 0.18, y + size * 0.38, size * 0.64, size * 0.25, H,
+                 font: NSFont.boldSystemFont(ofSize: size * 0.23),
+                 color: rgb(0xD93025), align: .center)
+    _ = context
+}
+
+func drawSubmenu(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
+                 x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
+                 title: String, items: [String], selected: Int) {
+    let cg = context.cgContext
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -10), blur: 24,
+                 color: rgb(0x000000, 0.50).cgColor)
+    fillRound(x, y, w, h, 12, H, rgb(0x2C2C31))
+    cg.restoreGState()
+    strokeRound(x, y, w, h, 12, H, cardEdge.withAlphaComponent(0.9))
+
+    drawTextLine(title, x + 16, y + 12, w - 32, 16, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    fillRect(x + 12, y + 32, w - 24, 1, H, cardEdge.withAlphaComponent(0.75))
+    for (index, item) in items.enumerated() {
+        let rowY = y + 40 + CGFloat(index) * 25
+        if index == selected {
+            fillRound(x + 8, rowY - 2, w - 16, 23, 6, H, blue)
+        }
+        drawTextLine(item, x + 16, rowY, w - 32, 18, H,
+                     font: NSFont.systemFont(ofSize: 10.5, weight: index == selected ? .medium : .regular),
+                     color: index == selected ? primaryText : rgb(0xD1D1D6))
+    }
+}
+
+func drawRichMenu(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
+                  x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
+                  ru: Bool, showSubmenu: Bool) {
+    let cg = context.cgContext
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -14), blur: 30,
+                 color: rgb(0x000000, 0.52).cgColor)
+    fillRound(x, y, w, h, 14, H, rgb(0x2C2C31))
+    cg.restoreGState()
+    strokeRound(x, y, w, h, 14, H, cardEdge.withAlphaComponent(0.9))
+    fillRect(x + 14, y + 1, w - 28, 1, H, primaryText.withAlphaComponent(0.05))
+
+    drawTextLine(ru ? "ИСТОРИЯ · RICH MEDIA" : "HISTORY · RICH MEDIA",
+                 x + 20, y + 16, w - 40, 14, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    drawTextLine("1–9", x + w - 58, y + 16, 38, 14, H,
+                 font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText, align: .right)
+
+    let rowX = x + 10
+    let rowW = w - 20
+
+    // Image entry with a real thumbnail.
+    fillRound(rowX, y + 38, rowW, 42, 8, H, rgb(0x3A3A40).withAlphaComponent(0.38))
+    drawImageThumb(context, x + 20, y + 44, 30, H)
+    drawTextLine(ru ? "Скриншот 05.12.png" : "Screenshot 2026-12-05.png",
+                 x + 60, y + 43, w - 132, 18, H,
+                 font: NSFont.systemFont(ofSize: 11.5, weight: .medium), color: primaryText)
+    drawTextLine(ru ? "1440 × 900 · изображение" : "1440 × 900 · image",
+                 x + 60, y + 61, w - 132, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+    drawTextLine("12:41", x + w - 60, y + 45, 38, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText, align: .right)
+    drawTextLine(ru ? "Действия с изображением  ›" : "Image actions  ›",
+                 x + 40, y + 84, w - 80, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+
+    // Finder file entry.
+    fillRound(rowX, y + 104, rowW, 42, 8, H, rgb(0x3A3A40).withAlphaComponent(0.38))
+    drawFileIcon(context, x + 20, y + 110, 30, H, "PDF")
+    drawTextLine("design-spec.pdf", x + 60, y + 109, w - 132, 18, H,
+                 font: NSFont.systemFont(ofSize: 11.5, weight: .medium), color: primaryText)
+    drawTextLine(ru ? "PDF · 248 КБ · Finder" : "PDF · 248 KB · Finder",
+                 x + 60, y + 127, w - 132, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+    drawTextLine("12:35", x + w - 60, y + 111, 38, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText, align: .right)
+    drawTextLine(ru ? "Действия с файлом  ›" : "File actions  ›",
+                 x + 40, y + 150, w - 80, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+
+    // Selected table row with the table conversion submenu open.
+    fillRound(rowX, y + 170, rowW, 42, 8, H, blue)
+    fillRound(x + 20, y + 177, 30, 28, 5, H, primaryText.withAlphaComponent(0.20))
+    drawTextLine("▦", x + 20, y + 179, 30, 24, H,
+                 font: NSFont.systemFont(ofSize: 16, weight: .bold),
+                 color: primaryText, align: .center)
+    drawTextLine("Q4 revenue.csv", x + 60, y + 175, w - 132, 18, H,
+                 font: NSFont.systemFont(ofSize: 11.5, weight: .medium), color: primaryText)
+    drawTextLine(ru ? "таблица 4 × 3 · выбрано" : "4 × 3 table · selected",
+                 x + 60, y + 193, w - 132, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: primaryText.withAlphaComponent(0.8))
+    drawTextLine("12:29", x + w - 60, y + 177, 38, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: primaryText.withAlphaComponent(0.8),
+                 align: .right)
+    drawTextLine(ru ? "Действия с таблицей  ›" : "Table actions  ›",
+                 x + 40, y + 216, w - 80, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: primaryText.withAlphaComponent(0.85))
+
+    // Plain-text entries keep the rich menu grounded in real clipboard history.
+    let textRows: [(String, String)] = ru
+        ? [("Распознанный текст · 18 строк", "12:21"),
+           ("https://github.com/mrpixoff/Pastlify", "12:14")]
+        : [("Recognized text · 18 lines", "12:21"),
+           ("https://github.com/mrpixoff/Pastlify", "12:14")]
+    for (index, entry) in textRows.enumerated() {
+        let rowY = y + 242 + CGFloat(index) * 30
+        fillRound(x + 20, rowY, 18, 18, 5, H, primaryText.withAlphaComponent(0.07))
+        drawTextLine("\(index + 4)", x + 20, rowY, 18, 18, H,
+                     font: NSFont.boldSystemFont(ofSize: 10), color: secondaryText, align: .center)
+        drawTextLine(entry.0, x + 46, rowY + 1, w - 126, 17, H,
+                     font: NSFont.systemFont(ofSize: 10.5), color: rgb(0xD1D1D6))
+        drawTextLine(entry.1, x + w - 60, rowY + 1, 38, 15, H,
+                     font: NSFont.systemFont(ofSize: 9.5), color: secondaryText, align: .right)
+    }
+
+    drawTextLine(ru ? "1–9 вставка · ↑↓ выбор · Esc закрыть"
+                    : "1–9 paste · ↑↓ navigate · Esc dismiss",
+                 x + 20, y + h - 25, w - 40, 15, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+
+    if showSubmenu {
+        let subX = x + w + 8
+        let subY = y + 160
+        let subW: CGFloat = 204
+        let subH: CGFloat = 170
+        drawSubmenu(context, W, H, x: subX, y: subY, w: subW, h: subH,
+                    title: ru ? "Действия с таблицей" : "Table actions",
+                    items: ru
+                        ? ["Преобразовать в CSV", "Вставить как TSV", "Преобразовать в Markdown", "Преобразовать в JSON"]
+                        : ["Convert to CSV", "Paste as TSV", "Convert to Markdown", "Convert to JSON"],
+                    selected: 1)
+    }
+}
+
+func drawSettingsFull(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat,
+                      x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, ru: Bool) {
+    let cg = context.cgContext
+    cg.saveGState()
+    cg.setShadow(offset: CGSize(width: 0, height: -14), blur: 32,
+                 color: rgb(0x000000, 0.48).cgColor)
+    fillRound(x, y, w, h, 16, H, card)
+    cg.restoreGState()
+    strokeRound(x, y, w, h, 16, H, cardEdge)
+
+    drawText(ru ? "Настройки Pastlify" : "Pastlify Settings",
+             x + 20, y + 16, w - 70, 26, H,
+             font: NSFont.boldSystemFont(ofSize: 15), color: primaryText)
+    drawIcon(context, x + w - 52, y + 12, 32, H)
+    fillRect(x + 18, y + 54, w - 36, 1, H, cardEdge.withAlphaComponent(0.7))
+
+    let innerX = x + 18
+    let innerW = w - 36
+
+    // Activation card.
+    fillRound(innerX, y + 68, innerW, 104, 10, H, cardRaised)
+    drawText(ru ? "АКТИВАЦИЯ" : "ACTIVATION", innerX + 14, y + 76, innerW - 28, 14, H,
+             font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    let buttonW = (innerW - 42) / 2
+    fillRound(innerX + 14, y + 96, buttonW, 26, 6, H, blue)
+    drawText("Cmd + V", innerX + 14, y + 99, buttonW, 20, H,
+             font: NSFont.systemFont(ofSize: 11, weight: .medium), color: primaryText, align: .center)
+    fillRound(innerX + 22 + buttonW, y + 96, buttonW, 26, 6, H, rgb(0x1E1E20))
+    drawText("Ctrl + V", innerX + 22 + buttonW, y + 99, buttonW, 20, H,
+             font: NSFont.systemFont(ofSize: 11), color: secondaryText, align: .center)
+    fillRound(innerX + 14, y + 134, innerW - 104, 6, 3, H, rgb(0x1E1E20))
+    fillRound(innerX + 14, y + 134, (innerW - 104) * 0.24, 6, 3, H, blue)
+    fillRound(innerX + innerW - 82, y + 130, 68, 22, 5, H, rgb(0x1E1E20))
+    drawText("240 ms", innerX + innerW - 82, y + 132, 68, 18, H,
+             font: NSFont.systemFont(ofSize: 10), color: primaryText, align: .center)
+
+    // History card with the image cache slider.
+    fillRound(innerX, y + 184, innerW, 130, 10, H, cardRaised)
+    drawText(ru ? "ИСТОРИЯ" : "HISTORY", innerX + 14, y + 192, innerW - 28, 14, H,
+             font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    drawText(ru ? "Язык" : "Language", innerX + 14, y + 214, 100, 18, H,
+             font: NSFont.systemFont(ofSize: 11), color: primaryText)
+    let langX = innerX + innerW - 98
+    fillRound(langX, y + 212, 40, 22, 6, H, ru ? rgb(0x1E1E20) : blue)
+    drawText("EN", langX, y + 214, 40, 18, H,
+             font: NSFont.systemFont(ofSize: 10, weight: .medium),
+             color: ru ? secondaryText : primaryText, align: .center)
+    fillRound(langX + 46, y + 212, 40, 22, 6, H, ru ? blue : rgb(0x1E1E20))
+    drawText("RU", langX + 46, y + 214, 40, 18, H,
+             font: NSFont.systemFont(ofSize: 10, weight: .medium),
+             color: ru ? primaryText : secondaryText, align: .center)
+    drawText(ru ? "Кэш изображений" : "Image cache", innerX + 14, y + 248, 160, 18, H,
+             font: NSFont.systemFont(ofSize: 11), color: primaryText)
+    fillRound(innerX + 14, y + 276, innerW - 120, 6, 3, H, rgb(0x1E1E20))
+    fillRound(innerX + 14, y + 276, (innerW - 120) * 0.045, 6, 3, H, blue)
+    fillRound(innerX + innerW - 96, y + 270, 82, 22, 5, H, rgb(0x1E1E20))
+    drawText("500 MB", innerX + innerW - 96, y + 272, 82, 18, H,
+             font: NSFont.systemFont(ofSize: 10), color: primaryText, align: .center)
+
+    // System card.
+    fillRound(innerX, y + 324, innerW, 94, 10, H, cardRaised)
+    drawText(ru ? "СИСТЕМА И РАЗРЕШЕНИЯ" : "SYSTEM & PERMISSIONS",
+             innerX + 14, y + 332, innerW - 28, 14, H,
+             font: NSFont.boldSystemFont(ofSize: 9), color: secondaryText)
+    fillRound(innerX + 16, y + 354, 10, 10, 2, H, blue)
+    drawText(ru ? "Запускать при входе" : "Launch at login",
+             innerX + 32, y + 350, innerW - 50, 18, H,
+             font: NSFont.systemFont(ofSize: 11), color: primaryText)
+    fillRound(innerX + 16, y + 384, 8, 8, 4, H, green)
+    drawText(ru ? "Доступность" : "Accessibility",
+             innerX + 32, y + 380, 120, 18, H,
+             font: NSFont.systemFont(ofSize: 11), color: primaryText)
+    drawText(ru ? "Активно" : "Active", innerX + innerW - 78, y + 380, 60, 18, H,
+             font: NSFont.systemFont(ofSize: 11), color: green, align: .right)
+
+    fillRound(innerX, y + h - 48, innerW, 32, 8, H, blue)
+    drawText(ru ? "Сохранить и закрыть" : "Save & Close",
+             innerX, y + h - 46, innerW, 28, H,
+             font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+             color: primaryText, align: .center)
+}
+
+func drawRichScreenshot(_ context: NSGraphicsContext, _ W: CGFloat, _ H: CGFloat, ru: Bool) {
+    paintBackground(context, W, H, glow: CGPoint(x: W - 180, y: 120))
+
+    drawText(ru ? "Rich media у каретки" : "Rich media at the caret",
+             56, 44, 720, 34, H,
+             font: NSFont.boldSystemFont(ofSize: 25), color: primaryText)
+    drawText(ru ? "Текст, изображения и файлы — в одном нативном меню."
+                : "Text, images and files — in one native menu.",
+             58, 82, 740, 22, H,
+             font: NSFont.systemFont(ofSize: 13), color: secondaryText)
+
+    drawRichMenu(context, W, H, x: 56, y: 140, w: 540, h: 340, ru: ru, showSubmenu: true)
+    drawSettingsFull(context, W, H, x: 852, y: 112, w: 380, h: 472, ru: ru)
+
+    // Feature summary under the menu.
+    let cards: [(String, String, String)] = ru ? [
+        ("ОФЛАЙН OCR", "Vision · EN + RU", "Текст сразу в буфере"),
+        ("ТАБЛИЦЫ", "CSV · TSV · MD · JSON", "Вставка в Excel и Numbers"),
+        ("ФАЙЛЫ", "Ссылки Finder", "Путь · имя · Base64"),
+    ] : [
+        ("OFFLINE OCR", "Vision · EN + RU", "Text copied to clipboard"),
+        ("TABLES", "CSV · TSV · MD · JSON", "Paste into Excel & Numbers"),
+        ("FILES", "Finder references", "Path · name · Base64"),
+    ]
+    for (index, cardData) in cards.enumerated() {
+        let cardX = 56 + CGFloat(index) * 184
+        fillRound(cardX, 530, 168, 120, 10, H, cardRaised)
+        strokeRound(cardX, 530, 168, 120, 10, H, cardEdge.withAlphaComponent(0.7))
+        drawTextLine(cardData.0, cardX + 14, 546, 140, 14, H,
+                     font: NSFont.boldSystemFont(ofSize: 9), color: blue)
+        drawTextLine(cardData.1, cardX + 14, 572, 142, 16, H,
+                     font: NSFont.systemFont(ofSize: 10.5, weight: .medium), color: primaryText)
+        drawText(cardData.2, cardX + 14, 596, 140, 38, H,
+                 font: NSFont.systemFont(ofSize: 9.5), color: secondaryText)
+    }
+}
+
 func canvas(_ width: Int, _ height: Int, paint: (NSGraphicsContext, CGFloat, CGFloat) -> Void) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
                                pixelsWide: width, pixelsHigh: height,
@@ -521,29 +797,36 @@ do {
         canvas(1280, 360) { context, W, H in
             paintBackground(context, W, H, glow: CGPoint(x: W - 150, y: H - 40))
 
-            pill(64, 46, H,
-                 ru ? "ПУБЛИЧНАЯ БЕТА · v0.1.0-beta" : "PUBLIC BETA · v0.1.0-beta",
+            pill(64, 42, H,
+                 ru ? "v0.2.0 · RICH MEDIA" : "v0.2.0 · RICH MEDIA",
                  fill: blue.withAlphaComponent(0.18), text: blue,
                  font: NSFont.boldSystemFont(ofSize: 10))
 
-            drawText("Pastlify", 60, 84, 620, 78, H,
+            drawText("Pastlify", 60, 78, 620, 78, H,
                      font: NSFont.boldSystemFont(ofSize: 58), color: primaryText)
-            drawText(ru ? "История буфера прямо у каретки."
-                        : "Clipboard history right at your caret.",
-                     64, 166, 610, 46, H,
+            drawText(ru ? "Текст, изображения и файлы — прямо у каретки."
+                        : "Text, images and files — right at your caret.",
+                     64, 160, 620, 42, H,
                      font: NSFont.systemFont(ofSize: 21, weight: .light), color: secondaryText)
-            drawText(ru ? "Короткое Cmd+V — вставка. Долгое — нативное меню."
-                        : "Short Cmd+V pastes. Hold it — the menu appears.",
-                     64, 214, 610, 30, H,
-                     font: NSFont.systemFont(ofSize: 14), color: rgb(0xD1D1D6))
+            drawText(ru ? "Зажмите Cmd+V. OCR, таблицы и файлы Finder — одним движением."
+                        : "Hold Cmd+V. OCR, tables and Finder files are one gesture away.",
+                     64, 206, 630, 30, H,
+                     font: NSFont.systemFont(ofSize: 13.5), color: rgb(0xD1D1D6))
 
-            pill(64, 268, H, "Cmd + V  ·  hold",
-                 fill: card, text: primaryText, font: NSFont.systemFont(ofSize: 11, weight: .medium))
-            pill(284, 268, H, "EN · RU",
-                 fill: card, text: secondaryText, font: NSFont.systemFont(ofSize: 11, weight: .medium))
-            drawText(ru ? "Нативно на Rust · ~11 МБ ОЗУ · без телеметрии"
-                        : "Native Rust · ~11 MB RAM · no telemetry",
-                     64, 312, 610, 22, H,
+            var px: CGFloat = 64
+            let features: [String] = ru
+                ? ["Rich Media", "Офлайн OCR", "CSV · TSV · JSON", "< 20 МБ ОЗУ"]
+                : ["Rich Media", "Offline OCR", "CSV · TSV · JSON", "< 20 MB RAM"]
+            for feature in features {
+                let width = pill(px, 252, H, feature,
+                                 fill: card, text: primaryText,
+                                 font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                                 paddingX: 12, paddingY: 6)
+                px += width + 8
+            }
+            drawText(ru ? "Нативно на Rust · Vision на устройстве · EN / RU · без телеметрии"
+                        : "Native Rust · on-device Vision · EN / RU · no telemetry",
+                     64, 308, 690, 22, H,
                      font: NSFont.systemFont(ofSize: 11), color: secondaryText)
 
             drawSettingsMock(context, W, H, x: 812, y: 46, w: 404, h: 268, ru: ru, compact: true)
@@ -554,38 +837,102 @@ do {
     try save(banner(ru: true), "banner-ru.png")
 
     let social = canvas(1280, 640) { context, W, H in
-        paintBackground(context, W, H, glow: CGPoint(x: 1060, y: H - 90))
+        paintBackground(context, W, H, glow: CGPoint(x: 1040, y: H - 90))
 
-        drawIcon(context, 72, 58, 124, H)
-        pill(72, 206, H, "PUBLIC BETA · v0.1.0-beta",
+        drawIcon(context, 72, 54, 112, H)
+        pill(72, 188, H, "v0.2.0 · RICH MEDIA",
              fill: blue.withAlphaComponent(0.18), text: blue,
              font: NSFont.boldSystemFont(ofSize: 11))
 
-        drawText("Pastlify", 68, 250, 540, 88, H,
-                 font: NSFont.boldSystemFont(ofSize: 66), color: primaryText)
-        drawText("Clipboard history, right where you type.", 72, 344, 520, 96, H,
-                 font: NSFont.systemFont(ofSize: 25, weight: .light), color: rgb(0xD1D1D6))
-        drawText("Hold Cmd+V for a native menu at your text caret.", 72, 454, 520, 32, H,
-                 font: NSFont.systemFont(ofSize: 15), color: secondaryText)
-        drawText("Native Rust · EN / RU · macOS 13+ · MIT", 72, 500, 520, 28, H,
-                 font: NSFont.systemFont(ofSize: 13), color: secondaryText)
+        drawText("Pastlify", 68, 226, 540, 84, H,
+                 font: NSFont.boldSystemFont(ofSize: 62), color: primaryText)
+        drawText("Text, images and files, right where you type.", 72, 314, 540, 72, H,
+                 font: NSFont.systemFont(ofSize: 23, weight: .light), color: rgb(0xD1D1D6))
+        drawText("Hold Cmd+V for a native rich clipboard at your caret.", 72, 390, 540, 28, H,
+                 font: NSFont.systemFont(ofSize: 14), color: secondaryText)
 
-        pill(72, 556, H, "No Electron", fill: card, text: primaryText,
-             font: NSFont.systemFont(ofSize: 11, weight: .medium))
-        pill(210, 556, H, "~11 MB RAM", fill: card, text: primaryText,
-             font: NSFont.systemFont(ofSize: 11, weight: .medium))
+        var px: CGFloat = 72
+        for feature in ["Offline OCR", "CSV · TSV · JSON", "< 20 MB RAM"] {
+            let width = pill(px, 436, H, feature, fill: card, text: primaryText,
+                             font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                             paddingX: 12, paddingY: 6)
+            px += width + 8
+        }
+        drawText("Native Rust · EN / RU · macOS 13+ · MIT", 72, 492, 520, 26, H,
+                 font: NSFont.systemFont(ofSize: 12), color: secondaryText)
 
-        drawCaretMock(context, W, H, x: 668, y: 92, w: 540, h: 456)
+        drawRichMenu(context, W, H, x: 690, y: 150, w: 520, h: 340,
+                     ru: false, showSubmenu: false)
     }
     try save(social, "social-preview.png")
 
-    func caretDemo(ru: Bool) -> NSBitmapImageRep {
-        canvas(840, 460) { context, W, H in
-            drawCaretDemo(context, W, H, ru: ru)
+    let screenshotEn = canvas(1280, 760) { context, W, H in
+        drawRichScreenshot(context, W, H, ru: false)
+    }
+    try save(screenshotEn, "screenshot-en.png")
+
+    let screenshotRu = canvas(1280, 760) { context, W, H in
+        drawRichScreenshot(context, W, H, ru: true)
+    }
+    try save(screenshotRu, "screenshot-ru.png")
+
+    func richDemo(ru: Bool) -> NSBitmapImageRep {
+        canvas(1080, 620) { context, W, H in
+            paintBackground(context, W, H, glow: CGPoint(x: W - 90, y: 120))
+
+            // Editor window behind the menu.
+            context.cgContext.saveGState()
+            context.cgContext.setShadow(offset: CGSize(width: 0, height: -18), blur: 30,
+                                        color: rgb(0x000000, 0.44).cgColor)
+            fillRound(18, 24, W - 36, H - 48, 16, H, rgb(0x222226))
+            context.cgContext.restoreGState()
+            strokeRound(18, 24, W - 36, H - 48, 16, H, cardEdge)
+            fillRound(18, 24, W - 36, 48, 16, H, rgb(0x2C2C31))
+            fillRect(18, 60, W - 36, 12, H, rgb(0x2C2C31))
+            fillRect(18, 72, W - 36, 1, H, cardEdge.withAlphaComponent(0.75))
+            fillRound(42, 41, 10, 10, 5, H, rgb(0xFF5F57))
+            fillRound(60, 41, 10, 10, 5, H, rgb(0xFEBC2E))
+            fillRound(78, 41, 10, 10, 5, H, rgb(0x28C840))
+            drawTextLine(ru ? "Заметки" : "Notes", 340, 38, 320, 20, H,
+                         font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                         color: secondaryText, align: .center)
+            pill(848, 40, H, ru ? "Cmd+V удержан" : "Cmd+V held",
+                 fill: blue.withAlphaComponent(0.16), text: blue,
+                 font: NSFont.boldSystemFont(ofSize: 9))
+
+            drawTextLine(ru ? "Заметки о релизе" : "Release checklist",
+                         54, 104, 300, 28, H,
+                         font: NSFont.boldSystemFont(ofSize: 18), color: primaryText)
+            drawTextLine(ru ? "— проверить OCR на скриншоте" : "— run OCR on a screenshot",
+                         54, 142, 270, 20, H,
+                         font: NSFont.systemFont(ofSize: 12.5), color: secondaryText)
+            drawTextLine(ru ? "— вставить таблицу как TSV" : "— paste a table as TSV",
+                         54, 168, 270, 20, H,
+                         font: NSFont.systemFont(ofSize: 12.5), color: secondaryText)
+            drawTextLine(ru ? "— скопировать файл из Finder" : "— copy a file from Finder",
+                         54, 194, 270, 20, H,
+                         font: NSFont.systemFont(ofSize: 12.5), color: secondaryText)
+            let reply = ru ? "Ответ: rich media готов " : "Reply: rich media is ready "
+            drawMeasuredText(reply, 54, 246, H,
+                             font: NSFont.systemFont(ofSize: 13), color: rgb(0xD1D1D6))
+
+            drawRichMenu(context, W, H, x: 340, y: 150, w: 520, h: 340,
+                         ru: ru, showSubmenu: true)
+
+            context.cgContext.saveGState()
+            context.cgContext.setShadow(offset: CGSize(width: 0, height: 0), blur: 5,
+                                        color: blue.withAlphaComponent(0.70).cgColor)
+            fillRect(332, 242, 2, 20, H, blue)
+            context.cgContext.restoreGState()
+
+            drawTextLine(ru ? "1–9 вставка · ↑↓ выбор · Esc закрыть"
+                            : "1–9 paste · ↑↓ navigate · Esc dismiss",
+                         54, 560, 300, 18, H,
+                         font: NSFont.systemFont(ofSize: 10), color: secondaryText)
         }
     }
-    try save(caretDemo(ru: false), "demo-en.png")
-    try save(caretDemo(ru: true), "demo-ru.png")
+    try save(richDemo(ru: false), "demo-en.png")
+    try save(richDemo(ru: true), "demo-ru.png")
 } catch {
     FileHandle.standardError.write(Data("Asset generation failed: \(error)\n".utf8))
     exit(1)
