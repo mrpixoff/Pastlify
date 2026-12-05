@@ -94,6 +94,15 @@
 - **README.** Двуязычный лендинг `v0.2.0`: бейджи release / macOS 13+ / Rust native / MIT, `Why Pastlify?`, подробный `What's New in v0.2.0` (rich history, LRU-кэш изображений, офлайн Vision OCR, конвертеры таблиц, Finder/Base64), установка с подсказкой `Ctrl + Cmd + Shift + 4` и `xattr -cr`, сборка, данные и лицензия. Все ссылки на DMG обновлены.
 - **Публикация.** Коммит релиза в `main`, push `main`, тег `v0.2.0` и GitHub Release с DMG и двуязычными заметками.
 
+### Живые нативные скриншоты v0.2.0 (текущая фаза)
+- **Источники.** 7 реальных macOS-скриншотов (`eng_settings`, `ru_settings`, `table_actions`, `file_actions`, `image_actions`, `eng_menubar`, `ru_menubar`) сохранены в `Resources/screenshots/`; корень репозитория содержит только финальные PNG.
+- **Генератор.** `scripts/make_assets.py` переписан на Pillow: он не рисует интерфейс, а вырезает настоящие окна/меню по измеренным границам, скругляет углы, добавляет мягкие тени, каскад и лёгкий наклон. Текст — системный SF Pro (variable), палитра `#1E1E20` / `#28282C` / `#0A84FF`, без лайма.
+- **Баннеры.** `banner.png` / `banner-ru.png` — 1600×720: иконка + крупный Pastlify, подзаголовок, бейдж `v0.2.0`, четыре плашки (`Images & Files`, `Vision OCR`, `TSV / CSV / JSON`, `~15 MB RAM`), справа живые `table_actions` и `eng_settings` / `ru_settings`.
+- **Social.** `social-preview.png` — 1280×640: логотип, версия, подзаголовок, ключевые плашки и каскад живых меню/настроек.
+- **Презентационные карточки.** `screenshot-en.png` — 1600×1660: настройки EN, конвертеры таблиц, файлы Finder/Base64, image actions/OCR + блок метрик. `screenshot-ru.png` — 1600×1660: настройки RU, меню-бар RU, rich-media конвертеры и OCR + метрики. Все подписи и тени на тёмном фоне, PNG без JPEG-сжатия.
+- **README.** Удалены `demo-en.png` / `demo-ru.png` и ссылки на них; обновлены alt-тексты, RAM исправлен на ~15 MB / ~15 МБ.
+- **Верификация.** Все пять изображений просмотрены визуально; `python3 -m py_compile scripts/make_assets.py` OK; размеры подтверждены через `sips`.
+
 ## Текущая проблема / Контекст
 - Известных ошибок нет: все тесты, сборка, подпись, геометрия бейджей и новые демо зелёные; код, ассеты, README, бандл и DMG синхронизированы. README теперь показывает и меню у каретки, и окно настроек без наложения текста.
 - Репозиторий: `https://github.com/mrpixoff/Pastlify` (public, `main`, default branch). Релиз: `https://github.com/mrpixoff/Pastlify/releases/tag/v0.1.0-beta` (pre-release, с обновлённым DMG).

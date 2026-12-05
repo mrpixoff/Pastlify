@@ -15,7 +15,7 @@
 <a name="english"></a>
 
 <p align="center">
-  <img src="banner.png" alt="Pastlify v0.2.0 — text, images and files right at your caret" width="100%">
+  <img src="banner.png" alt="Pastlify v0.2.0 — the native rich-media clipboard for macOS" width="100%">
 </p>
 
 <p align="center">
@@ -31,16 +31,14 @@
 
 ## Why Pastlify?
 
-Most clipboard managers are heavy Electron apps that sit in your Dock and eat memory. Pastlify is a native Rust + AppKit utility (`CGEventTap`, `NSPasteboard`, `NSMenu`) built to stay small, predictable and out of the way. It stays under **20 MB RAM**, works completely offline and has no telemetry.
+Most clipboard managers are heavy Electron apps that sit in your Dock and eat memory. Pastlify is a native Rust + AppKit utility (`CGEventTap`, `NSPasteboard`, `NSMenu`) built to stay small, predictable and out of the way. It stays around **15 MB RAM**, works completely offline and has no telemetry.
 
 A short `Cmd+V` (or `Ctrl+V`) pastes normally. Hold it for 300 ms and a native menu opens exactly at your caret — with text, image thumbnails, files and contextual actions.
-
-![Pastlify rich clipboard menu at the caret](demo-en.png)
 
 ## What's New in v0.2.0
 
 <p align="center">
-  <img src="screenshot-en.png" alt="Pastlify rich media menu and settings" width="100%">
+  <img src="screenshot-en.png" alt="Pastlify v0.2.0 — settings, table converters, Finder files and OCR" width="100%">
 </p>
 
 - **Rich clipboard history.** Copy text, images (`PNG`/`TIFF`) and file references from Finder. Image rows get lazy native thumbnails, file rows get Finder icons, and every rich entry has a contextual actions submenu.
@@ -94,7 +92,7 @@ MIT
 <a name="русский"></a>
 
 <p align="center">
-  <img src="banner-ru.png" alt="Pastlify v0.2.0 — текст, изображения и файлы прямо у каретки" width="100%">
+  <img src="banner-ru.png" alt="Pastlify v0.2.0 — нативный rich-media менеджер буфера обмена для macOS" width="100%">
 </p>
 
 <p align="center">
@@ -110,16 +108,14 @@ MIT
 
 ## Почему Pastlify?
 
-Большинство менеджеров буфера — тяжёлые Electron-приложения, которые висят в Dock и съедают сотни мегабайт памяти. Pastlify — нативная утилита на Rust + AppKit (`CGEventTap`, `NSPasteboard`, `NSMenu`), которая остаётся лёгкой, предсказуемой и незаметной. Меньше **20 МБ ОЗУ**, полностью офлайн, без телеметрии.
+Большинство менеджеров буфера — тяжёлые Electron-приложения, которые висят в Dock и съедают сотни мегабайт памяти. Pastlify — нативная утилита на Rust + AppKit (`CGEventTap`, `NSPasteboard`, `NSMenu`), которая остаётся лёгкой, предсказуемой и незаметной. Около **15 МБ ОЗУ**, полностью офлайн, без телеметрии.
 
 Короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка. Удержание дольше 300 мс открывает нативное меню ровно у каретки — с текстом, миниатюрами изображений, файлами и контекстными действиями.
-
-![Rich-меню Pastlify у каретки](demo-ru.png)
 
 ## Что нового в v0.2.0
 
 <p align="center">
-  <img src="screenshot-ru.png" alt="Rich-меню и настройки Pastlify" width="100%">
+  <img src="screenshot-ru.png" alt="Pastlify v0.2.0 — настройки, меню-бар, конвертеры и OCR" width="100%">
 </p>
 
 - **Rich-история буфера.** Копируйте текст, изображения (`PNG`/`TIFF`) и ссылки на файлы из Finder. У изображений есть ленивые нативные миниатюры, у файлов — иконки Finder, а у каждой rich-записи — подменю действий.
