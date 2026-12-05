@@ -229,8 +229,13 @@ def banner(ru: bool) -> Image.Image:
     draw = ImageDraw.Draw(image)
 
     place_icon(image, 88, 74, 86)
+    title_font = font(92, "Bold")
+    title_box = draw.textbbox((190, 60), "Pastlify", font=title_font, anchor="la")
     text(draw, (190, 60), "Pastlify", 92, "Bold", PRIMARY)
-    tag(draw, 194, 180, "v0.2.0", size=14)
+    badge_height = int(14 * 2.5)
+    badge_x = title_box[2] + 24
+    badge_y = round((title_box[1] + title_box[3]) / 2 - badge_height / 2)
+    tag(draw, badge_x, badge_y, "v0.2.0", size=14)
 
     subtitle = ("Нативный rich-media менеджер буфера обмена для macOS."
                 if ru else "The native rich-media clipboard manager for macOS.")
@@ -324,7 +329,7 @@ def board(ru: bool) -> Image.Image:
     draw = ImageDraw.Draw(image)
 
     tag(draw, 80, 54, "v0.2.0", size=14)
-    title = "Rich media прямо у каретки." if ru else "Rich media, at your caret."
+    title = "Картинки, файлы и OCR — прямо у курсора." if ru else "Rich media, at your caret."
     text(draw, (80, 100), title, 50, "Bold", PRIMARY)
     subtitle = ("Живые нативные меню, OCR, конвертеры и настройки — на одном экране."
                 if ru else
@@ -333,24 +338,25 @@ def board(ru: bool) -> Image.Image:
     draw.line((80, 212, 1520, 212), fill=EDGE + (150,), width=1)
 
     if ru:
-        settings = fit_width(crop_card("ru_settings.png"), 576)
+        settings = fit_width(crop_card("ru_settings.png"), 548)
         place(image, settings, (80, 278), blur=34, opacity=150, offset=(0, 20))
         section(draw, 80, 244, "01", "НАСТРОЙКИ И КЭШ")
 
-        menubar = fit_width(crop_card("ru_menubar.png"), 494)
-        place(image, menubar, (700, 278), blur=28, opacity=150, offset=(0, 18))
-        section(draw, 700, 244, "02", "МЕНЮ-БАР")
+        table = fit_width(menu_card("table_actions"), 767)
+        place(image, table, (700, 278), blur=30, opacity=160, offset=(0, 20))
+        section(draw, 700, 244, "02", "КОНВЕРТЕРЫ ТАБЛИЦ")
+        caption(draw, 700, 664, "CSV · TSV · Markdown · JSON")
 
-        table = fit_width(menu_card("table_actions"), 757)
-        place(image, table, (700, 740), blur=30, opacity=160, offset=(0, 20))
-        section(draw, 700, 706, "03", "RICH-MEDIA ДЕЙСТВИЯ")
-        caption(draw, 700, 1118, "TSV · CSV · Markdown · JSON")
+        files = fit_width(menu_card("file_actions"), 751)
+        place(image, files, (700, 738), blur=30, opacity=160, offset=(0, 20))
+        section(draw, 700, 704, "03", "ФАЙЛЫ FINDER И BASE64")
+        caption(draw, 700, 1124, "Ссылка на файл · путь · имя · Base64")
 
-        actions = fit_width(menu_card("image_actions"), 728)
-        place(image, actions, (720, 1186), blur=30, opacity=160, offset=(0, 20))
-        section(draw, 720, 1152, "04", "ИЗОБРАЖЕНИЯ И OCR")
+        actions = fit_width(menu_card("image_actions"), 702)
+        place(image, actions, (732, 1190), blur=30, opacity=160, offset=(0, 20))
+        section(draw, 732, 1156, "04", "ИЗОБРАЖЕНИЯ И OCR")
 
-        stats_card(draw, (80, 1112, 628, 1512), ru=True)
+        stats_card(draw, (80, 1064, 628, 1484), ru=True)
     else:
         settings = fit_width(crop_card("eng_settings.png"), 548)
         place(image, settings, (80, 278), blur=34, opacity=150, offset=(0, 20))
