@@ -71,6 +71,15 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+/// A synthetic Cmd+V must not be captured by our own tap.  `0` is the
+/// "no synthetic event yet" sentinel: without it, the very first hotkey press
+/// after launch (when `now_ms()` is still near zero) would be mistaken for a
+/// synthetic event and passed through, so the menu only started working after
+/// the clock had advanced far enough.
+pub fn is_recent_synthetic(now_ms: u64, last_synthetic_ms: u64) -> bool {
+    last_synthetic_ms != 0 && now_ms.saturating_sub(last_synthetic_ms) < 400
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PressAction {
     None,
@@ -297,9 +306,10 @@ fn handle_event(event_type: CGEventType, event: &CGEvent) -> CallbackResult {
         return CallbackResult::Keep;
     }
 
-    // Synthetic Cmd+V events must never be captured again.
+    // Synthetic Cmd+V events must never be captured again.  The `0` sentinel
+    // keeps the first real hotkey press after a cold start from being ignored.
     let now = now_ms();
-    if now.saturating_sub(LAST_SYNTHETIC_MS.load(Ordering::Relaxed)) < 400 {
+    if is_recent_synthetic(now, LAST_SYNTHETIC_MS.load(Ordering::Relaxed)) {
         return CallbackResult::Keep;
     }
 
@@ -372,6 +382,9 @@ fn wait_and_retry(reason: &'static str, last_reason: &mut Option<&'static str>) 
 /// been granted yet, keep polling every 1.5 s and install the tap as soon as
 /// the permission appears — no manual app restart required.
 pub fn start() {
+    // Anchor the monotonic clock at daemon start, before any key can arrive.
+    // Otherwise the first press initializes it and looks like time zero.
+    let _ = ORIGIN.set(Instant::now());
     let _ = thread::Builder::new()
         .name("pastlify-hotkey".into())
         .spawn(|| {
@@ -552,6 +565,17 @@ mod tests {
         let gen = s.on_key_down(1_000).unwrap();
         assert!(s.on_key_down(1_010).is_none());
         assert_eq!(s.tick(gen, 1_300, 300), PressAction::OpenMenu);
+    }
+
+    #[test]
+    fn first_press_after_cold_start_is_not_treated_as_synthetic() {
+        // `LAST_SYNTHETIC_MS` starts at 0 and the monotonic clock is near zero
+        // right after launch; that must not swallow the first real hotkey.
+        assert!(!is_recent_synthetic(0, 0));
+        assert!(!is_recent_synthetic(5, 0));
+        assert!(is_recent_synthetic(100, 100));
+        assert!(is_recent_synthetic(499, 100));
+        assert!(!is_recent_synthetic(500, 100));
     }
 
     #[test]

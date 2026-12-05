@@ -72,12 +72,55 @@ fn trim_trailing_newlines(text: &str) -> String {
     owned
 }
 
+/// Drop blank lines at the edges while preserving any internal blank line.
+/// Browsers and Excel often put a newline (or a whitespace-only line) around a
+/// copied table.
+fn trim_blank_edge_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
 fn detect_tsv(text: &str) -> Option<Table> {
-    let normalized = trim_trailing_newlines(text);
-    if !normalized.contains('\t') {
+    let normalized = normalize_newlines(text);
+    let lines = trim_blank_edge_lines(&normalized);
+    if lines.len() < 2 {
         return None;
     }
-    let records = parse_records(&normalized, '\t')?;
+    // A blank line in the middle is prose/formatting, not a rectangular table.
+    if lines.iter().any(|line| line.trim().is_empty()) {
+        return None;
+    }
+
+    let joined = lines.join("\n");
+    // Prefer the quote-aware parser so a quoted tab stays inside one cell.
+    if let Some(records) = parse_records(&joined, '\t') {
+        if let Some(table) = validate_records(&records, 2) {
+            return Some(table);
+        }
+    }
+
+    // Plain-text tables from browsers/Excel are tab-separated but may contain
+    // literal quotes inside cells (`Say "hi"`), which the RFC-style parser
+    // rejects.  Fall back to literal splitting when every row has the same
+    // number of tabs; this keeps the "rectangular or nothing" prose guard.
+    let expected_tabs = lines[0].matches('\t').count();
+    if expected_tabs == 0
+        || lines
+            .iter()
+            .any(|line| line.matches('\t').count() != expected_tabs)
+    {
+        return None;
+    }
+    let records: Vec<Vec<String>> = lines
+        .iter()
+        .map(|line| line.split('\t').map(|cell| cell.to_string()).collect())
+        .collect();
     validate_records(&records, 2)
 }
 
@@ -620,6 +663,24 @@ mod tests {
     fn tsv_with_quoted_tab_is_one_cell() {
         let table = detect_table("a\tb\n\"x\ty\"\tz").unwrap();
         assert_eq!(table.rows[0], ["x\ty", "z"]);
+    }
+
+    #[test]
+    fn detects_browser_html_table_copied_as_tsv() {
+        // Chrome/Safari put a leading newline and literal quotes around some
+        // cell text when an HTML table is selected and copied as plain text.
+        let copied = "\nProduct\tPrice\tStock\n\"Wireless\" mouse\t$29\t12\nKeyboard\t$49\t7\n\n";
+        let table = detect_table(copied).expect("browser TSV should be a table");
+        assert_eq!(table.headers, ["Product", "Price", "Stock"]);
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[0], ["\"Wireless\" mouse", "$29", "12"]);
+        assert_eq!(table.rows[1], ["Keyboard", "$49", "7"]);
+    }
+
+    #[test]
+    fn tsv_requires_a_rectangular_tab_count() {
+        assert!(detect_table("a\tb\n1\t2\t3").is_none());
+        assert!(detect_table("a b\n1 2").is_none());
     }
 
     #[test]

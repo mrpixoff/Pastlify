@@ -68,6 +68,7 @@ pub enum MenuTextKey {
     ItemUnavailable,
     NoTextFound,
     OcrFailed,
+    OcrSuccess,
     EncodeFailed,
     FileMissing,
     ImagePasteFailed,
@@ -77,7 +78,7 @@ pub enum MenuTextKey {
 }
 
 impl MenuTextKey {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ShowHistory,
         Self::PinCurrent,
         Self::ClearHistory,
@@ -102,6 +103,7 @@ impl MenuTextKey {
         Self::ItemUnavailable,
         Self::NoTextFound,
         Self::OcrFailed,
+        Self::OcrSuccess,
         Self::EncodeFailed,
         Self::FileMissing,
         Self::ImagePasteFailed,
@@ -136,6 +138,7 @@ impl MenuTextKey {
             Self::ItemUnavailable => "alert.item_unavailable",
             Self::NoTextFound => "alert.no_text_found",
             Self::OcrFailed => "alert.ocr_failed",
+            Self::OcrSuccess => "alert.ocr_success",
             Self::EncodeFailed => "alert.encode_failed",
             Self::FileMissing => "alert.file_missing",
             Self::ImagePasteFailed => "alert.image_paste_failed",
@@ -201,6 +204,10 @@ pub fn menu_title(lang: Language, key: MenuTextKey) -> &'static str {
         (Language::Ru, MenuTextKey::NoTextFound) => "Текст не найден",
         (Language::En, MenuTextKey::OcrFailed) => "Could not extract text",
         (Language::Ru, MenuTextKey::OcrFailed) => "Не удалось извлечь текст",
+        (Language::En, MenuTextKey::OcrSuccess) => "Text recognized & copied (press ⌘V)",
+        (Language::Ru, MenuTextKey::OcrSuccess) => {
+            "Текст распознан и скопирован в буфер (нажмите ⌘V)"
+        }
         (Language::En, MenuTextKey::EncodeFailed) => "Failed to encode: %@",
         (Language::Ru, MenuTextKey::EncodeFailed) => "Не удалось закодировать: %@",
         (Language::En, MenuTextKey::FileMissing) => "File no longer exists",
@@ -891,8 +898,19 @@ fn run_ocr(app: std::sync::Arc<App>, id: Uuid, lang: Language) {
         Ok(text) => {
             let line_count = text.lines().count();
             app.record_text(text.clone());
-            let _ = app.copy_concealed_text(&text);
-            eprintln!("Pastlify: OCR copied {line_count} line(s) from {}", path.display());
+            match app.copy_concealed_text(&text) {
+                Ok(()) => {
+                    eprintln!(
+                        "Pastlify: OCR copied {line_count} line(s) from {}",
+                        path.display()
+                    );
+                    notify_ocr_success(lang);
+                }
+                Err(error) => {
+                    eprintln!("Pastlify: OCR could not copy text: {error}");
+                    show_alert_async(lang, MenuTextKey::ItemUnavailable);
+                }
+            }
         }
         Err(crate::ocr::OcrError::Empty) => {
             eprintln!("Pastlify: OCR found no text in {}", path.display());
@@ -1026,6 +1044,27 @@ fn show_alert(lang: Language, key: MenuTextKey) {
 
 fn show_alert_async(lang: Language, key: MenuTextKey) {
     dispatch::Queue::main().exec_async(move || show_alert(lang, key));
+}
+
+/// Post a native Notification Center banner.  `NSUserNotification` is the
+/// pre-UserNotifications API but it needs no entitlement/authorization prompt,
+/// which keeps the ad-hoc signed menu-bar app simple.
+fn notify_ocr_success(lang: Language) {
+    dispatch::Queue::main().exec_async(move || {
+        #[allow(deprecated)]
+        {
+            use objc2_foundation::{NSUserNotification, NSUserNotificationCenter};
+
+            let notification = NSUserNotification::init(NSUserNotification::alloc());
+            notification.setTitle(Some(&NSString::from_str("Pastlify")));
+            notification.setInformativeText(Some(&NSString::from_str(menu_title(
+                lang,
+                MenuTextKey::OcrSuccess,
+            ))));
+            NSUserNotificationCenter::defaultUserNotificationCenter()
+                .deliverNotification(&notification);
+        }
+    });
 }
 
 fn show_alert_async_with(lang: Language, key: MenuTextKey, argument: String) {
@@ -1294,6 +1333,18 @@ mod tests {
             assert_eq!(MenuTextKey::from_key(key.key()), Some(key));
         }
         assert_eq!(MenuTextKey::from_key("unknown"), None);
+    }
+
+    #[test]
+    fn ocr_success_message_mentions_paste_shortcut() {
+        assert_eq!(
+            menu_title(Language::En, MenuTextKey::OcrSuccess),
+            "Text recognized & copied (press ⌘V)"
+        );
+        assert_eq!(
+            menu_title(Language::Ru, MenuTextKey::OcrSuccess),
+            "Текст распознан и скопирован в буфер (нажмите ⌘V)"
+        );
     }
 
     #[test]

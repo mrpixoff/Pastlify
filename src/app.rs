@@ -520,6 +520,29 @@ mod tests {
     }
 
     #[test]
+    fn cold_start_exposes_saved_history_before_any_clipboard_event() {
+        let dir = std::env::temp_dir().join(format!(
+            "pastlify-app-cold-start-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let store = Store::new(&dir);
+        store.save_settings(&Settings::default()).unwrap();
+        let mut saved = History::default();
+        saved.history.push(HistoryItem::new_text("saved before launch"));
+        store.save_history(&saved).unwrap();
+
+        // `new` is what the daemon runs at startup, before the poller sees any
+        // clipboard change.  The first menu must already contain this entry.
+        let app = new(store.clone());
+        let history = app.history_snapshot();
+        assert_eq!(history.history.len(), 1);
+        assert_eq!(history.history[0].preview_text, "saved before launch");
+        let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
     fn record_text_dedups_and_moves_to_top() {
         let (app, store) = test_app("dedup", Settings::default());
         app.record_text("a".into());
