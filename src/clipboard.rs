@@ -17,7 +17,6 @@ use objc2_app_kit::{
     NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
 };
 use objc2_foundation::{NSArray, NSAutoreleasePool, NSData, NSDictionary, NSString, NSURL};
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,6 +24,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::app::App;
+use crate::cache_manager::ImageCache;
 use crate::storage::FileRef;
 
 pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -320,8 +320,14 @@ impl ClipboardWriter {
     }
 
     #[allow(dead_code)] // NOTE(AI): image paste lands later.
-    pub fn set_image_png(&self, path: &Path) -> Result<isize, ClipboardError> {
-        let bytes = fs::read(path).map_err(ClipboardError::ReadImage)?;
+    pub fn set_image_png(
+        &self,
+        cache: &ImageCache,
+        path: &Path,
+    ) -> Result<isize, ClipboardError> {
+        // Read through the cache so paths outside Pastlify's image cache are
+        // rejected before any bytes are touched.
+        let bytes = cache.load(path).map_err(ClipboardError::ReadImage)?;
         let data = NSData::with_bytes(&bytes);
         let item = NSPasteboardItem::new();
         let png_type = unsafe { NSPasteboardTypePNG };
@@ -539,6 +545,39 @@ mod tests {
         );
         assert_eq!(file.display_name(), "icon.png");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn image_paste_rejects_paths_outside_the_cache() {
+        let dir = std::env::temp_dir().join(format!(
+            "pastlify-clipboard-cache-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cache_root = dir.join("images");
+        std::fs::create_dir_all(&cache_root).unwrap();
+        let cache = ImageCache::new(&cache_root);
+        let outside = dir.join("outside.png");
+        let traversal = cache_root.join("..").join("outside.png");
+        std::fs::write(&outside, b"\x89PNG\r\n\x1a\noutside").unwrap();
+
+        let writer = begin_write();
+        assert!(matches!(
+            writer.set_image_png(&cache, &outside),
+            Err(ClipboardError::ReadImage(_))
+        ));
+        assert!(matches!(
+            writer.set_image_png(&cache, &traversal),
+            Err(ClipboardError::ReadImage(_))
+        ));
+        assert!(matches!(
+            writer.set_image_png(&cache, &cache_root),
+            Err(ClipboardError::ReadImage(_))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

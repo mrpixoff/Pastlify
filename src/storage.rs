@@ -12,8 +12,11 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+
+use crate::cache_manager::ImageCache;
 
 pub const APP_SUPPORT_DIR: &str = "Pastlify";
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -332,11 +335,17 @@ impl History {
 
 /// Convert one legacy or current JSON entry.  Returns `None` only for entries
 /// that cannot be repaired; a bad id or missing timestamp is repairable.
-fn convert_history_entry(value: &serde_json::Value) -> Option<HistoryItem> {
+fn convert_history_entry(
+    value: &serde_json::Value,
+    cache: &ImageCache,
+) -> Option<HistoryItem> {
     let object = value.as_object()?;
 
     let payload = if let Some(raw) = object.get("payload") {
-        normalize_payload(serde_json::from_value::<ContentPayload>(raw.clone()).ok()?)?
+        normalize_payload(
+            serde_json::from_value::<ContentPayload>(raw.clone()).ok()?,
+            cache,
+        )?
     } else {
         // Legacy text-only entry: { "text": "...", "created_ms": 42 }
         let text = object.get("text")?.as_str()?;
@@ -369,13 +378,13 @@ fn convert_history_entry(value: &serde_json::Value) -> Option<HistoryItem> {
     })
 }
 
-/// Validate a payload that came from disk.  Relative image paths and invalid
-/// file URLs are skipped instead of becoming readable content sources.
-fn normalize_payload(payload: ContentPayload) -> Option<ContentPayload> {
+/// Validate a payload that came from disk.  Image paths must stay strictly
+/// inside Pastlify's cache directory, and invalid file URLs are skipped.
+fn normalize_payload(payload: ContentPayload, cache: &ImageCache) -> Option<ContentPayload> {
     match payload {
         ContentPayload::Text { text } => Some(ContentPayload::Text { text }),
-        ContentPayload::ImageCachePath { path } => path
-            .is_absolute()
+        ContentPayload::ImageCachePath { path } => cache
+            .is_inside(&path)
             .then_some(ContentPayload::ImageCachePath { path }),
         ContentPayload::FileUrls { files } => {
             let files: Vec<FileRef> = files
@@ -390,6 +399,7 @@ fn normalize_payload(payload: ContentPayload) -> Option<ContentPayload> {
 fn convert_history_entries(
     value: Option<&serde_json::Value>,
     skipped: &mut usize,
+    cache: &ImageCache,
 ) -> Vec<HistoryItem> {
     let Some(serde_json::Value::Array(entries)) = value else {
         return Vec::new();
@@ -397,7 +407,7 @@ fn convert_history_entries(
     entries
         .iter()
         .filter_map(|entry| {
-            let item = convert_history_entry(entry);
+            let item = convert_history_entry(entry, cache);
             if item.is_none() {
                 *skipped += 1;
             }
@@ -483,7 +493,15 @@ impl Store {
         atomic_write(&self.settings_path(), &bytes)
     }
 
+    #[allow(dead_code)] // NOTE(AI): convenience for default-root callers/tests; App uses its cache.
     pub fn load_history(&self) -> History {
+        self.load_history_with_cache(&ImageCache::new(ImageCache::default_root()))
+    }
+
+    /// Load history and reject any cached-image path that is not strictly
+    /// inside the supplied cache root (history may come from an older build
+    /// or be edited on disk).
+    pub fn load_history_with_cache(&self, cache: &ImageCache) -> History {
         let bytes = match fs::read(self.history_path()) {
             Ok(bytes) => bytes,
             Err(_) => return History::default(),
@@ -507,8 +525,8 @@ impl Store {
 
         let mut skipped = 0;
         let mut history = History {
-            history: convert_history_entries(document.get("history"), &mut skipped),
-            pinned: convert_history_entries(document.get("pinned"), &mut skipped),
+            history: convert_history_entries(document.get("history"), &mut skipped, cache),
+            pinned: convert_history_entries(document.get("pinned"), &mut skipped, cache),
         };
         if skipped > 0 {
             eprintln!("Pastlify: skipped {skipped} malformed history entries");
@@ -549,6 +567,8 @@ impl Store {
     }
 }
 
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 /// Atomic write: write a sibling temp file, fsync it, then rename over the
 /// destination.  On macOS `rename(2)` is atomic within the same filesystem.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -556,12 +576,14 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
     fs::create_dir_all(parent)?;
+    let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(
-        ".{}.tmp.{}",
+        ".{}.tmp.{}.{}",
         path.file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("pastlify"),
-        std::process::id()
+        std::process::id(),
+        sequence
     ));
     {
         let mut file = fs::File::create(&tmp)?;
@@ -785,5 +807,72 @@ mod tests {
         settings.image_cache_limit_mb = 99_999;
         settings.sanitize();
         assert_eq!(settings.image_cache_limit_mb, 10_240);
+    }
+
+    #[test]
+    fn parallel_atomic_writes_use_unique_temp_files() {
+        let store = test_store("parallel-atomic");
+        let path = store.settings_path();
+        let mut workers = Vec::new();
+        for worker in 0..8 {
+            let path = path.clone();
+            workers.push(std::thread::spawn(move || {
+                for step in 0..25 {
+                    let payload = format!("worker-{worker}-step-{step}");
+                    atomic_write(&path, payload.as_bytes()).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        let final_bytes = fs::read(&path).unwrap();
+        let final_text = String::from_utf8(final_bytes).unwrap();
+        assert!(final_text.starts_with("worker-"));
+        assert!(final_text.contains("-step-"));
+        let leftovers: Vec<_> = fs::read_dir(store.root())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftovers.is_empty());
+        let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn history_load_rejects_image_paths_outside_cache_root() {
+        let store = test_store("outside-cache");
+        store.ensure_dir().unwrap();
+        let cache_root = store.root().join("images");
+        fs::create_dir_all(&cache_root).unwrap();
+        let cache = ImageCache::new(&cache_root);
+        let inside = cache_root.join("inside.png");
+        let outside = store.root().join("outside.png");
+        let traversal = cache_root.join("..").join("outside.png");
+        fs::write(&inside, b"\x89PNG\r\n\x1a\ninside").unwrap();
+        fs::write(&outside, b"\x89PNG\r\n\x1a\noutside").unwrap();
+
+        let history = History {
+            history: vec![
+                HistoryItem::new(ContentPayload::ImageCachePath { path: inside.clone() }),
+                HistoryItem::new(ContentPayload::ImageCachePath { path: outside }),
+                HistoryItem::new(ContentPayload::ImageCachePath { path: traversal }),
+                HistoryItem::new(ContentPayload::ImageCachePath { path: cache_root.clone() }),
+            ],
+            pinned: vec![HistoryItem::new(ContentPayload::ImageCachePath {
+                path: PathBuf::from("/etc/passwd"),
+            })],
+        };
+        let raw = serde_json::to_vec_pretty(&history).unwrap();
+        fs::write(store.history_path(), raw).unwrap();
+
+        let loaded = store.load_history_with_cache(&cache);
+        assert_eq!(loaded.history.len(), 1);
+        assert!(matches!(
+            &loaded.history[0].payload,
+            ContentPayload::ImageCachePath { path } if path == &inside
+        ));
+        assert!(loaded.pinned.is_empty());
+        let _ = fs::remove_dir_all(store.root());
     }
 }

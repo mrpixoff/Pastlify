@@ -235,7 +235,13 @@ impl ImageCache {
         file.set_modified(SystemTime::now())
     }
 
-    #[allow(dead_code)] // NOTE(AI): shared by load/touch and covered via those tests.
+    /// True only when `path` is strictly inside the cache directory (the
+    /// directory itself and paths that escape via `..` or symlinks are
+    /// rejected).
+    pub fn is_inside(&self, path: &Path) -> bool {
+        self.ensure_inside(path).is_ok()
+    }
+
     fn ensure_inside(&self, path: &Path) -> io::Result<()> {
         if !path.is_absolute() {
             return Err(outside_cache_error());
@@ -245,7 +251,7 @@ impl ImageCache {
             .canonicalize()
             .unwrap_or_else(|_| lexical_normalize(&self.root));
         let candidate = path.canonicalize().unwrap_or_else(|_| lexical_normalize(path));
-        if !candidate.starts_with(&root) {
+        if candidate == root || !candidate.starts_with(&root) {
             return Err(outside_cache_error());
         }
         Ok(())

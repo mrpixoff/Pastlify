@@ -265,18 +265,31 @@ fn paste_on_main() {
     dispatch::Queue::main().exec_async(|| synth_paste());
 }
 
-/// Synthesize a normal Cmd+V into the frontmost application.
+/// Modifier flags for a synthetic V keystroke.  The user's selected modifier
+/// is used for both short-press replay and menu/history pastes.
+pub fn paste_flags(use_ctrl: bool) -> CGEventFlags {
+    if use_ctrl {
+        CGEventFlags::CGEventFlagControl
+    } else {
+        CGEventFlags::CGEventFlagCommand
+    }
+}
+
+/// Synthesize Cmd+V or Ctrl+V, matching the configured modifier, into the
+/// frontmost application.
 pub fn synth_paste() {
+    let use_ctrl = USE_CTRL.load(Ordering::Relaxed);
     LAST_SYNTHETIC_MS.store(now_ms(), Ordering::Relaxed);
     let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
         return;
     };
+    let flags = paste_flags(use_ctrl);
     if let Ok(down) = CGEvent::new_keyboard_event(source.clone(), V_KEYCODE as u16, true) {
-        down.set_flags(CGEventFlags::CGEventFlagCommand);
+        down.set_flags(flags);
         down.post(CGEventTapLocation::HID);
     }
     if let Ok(up) = CGEvent::new_keyboard_event(source, V_KEYCODE as u16, false) {
-        up.set_flags(CGEventFlags::CGEventFlagCommand);
+        up.set_flags(flags);
         up.post(CGEventTapLocation::HID);
     }
 }
@@ -588,6 +601,16 @@ mod tests {
         assert!(!modifier_matches(cmd, true));
         assert!(modifier_matches(cmd | ctrl, false));
         assert!(!modifier_matches(CGEventFlags::empty(), false));
+    }
+
+    #[test]
+    fn synthetic_paste_uses_the_selected_modifier() {
+        let command = paste_flags(false);
+        let control = paste_flags(true);
+        assert_eq!(command, CGEventFlags::CGEventFlagCommand);
+        assert_eq!(control, CGEventFlags::CGEventFlagControl);
+        assert!(!command.contains(CGEventFlags::CGEventFlagControl));
+        assert!(!control.contains(CGEventFlags::CGEventFlagCommand));
     }
 
     #[test]

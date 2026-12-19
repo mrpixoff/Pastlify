@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "pastlify"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "core-foundation 0.10.1",

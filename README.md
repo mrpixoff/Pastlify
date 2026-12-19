@@ -4,18 +4,18 @@
   <a href="#русский">Русский</a>
 </p>
 
-> **Stable · `v0.2.0`** — rich media release. Native, ad-hoc signed, macOS 13+ (Apple Silicon).
+> **Stable · `v0.2.1`** — rich media release. Native, ad-hoc signed, macOS 13+ (Apple Silicon).
 > On first launch, grant **Accessibility** access in System Settings → Privacy & Security → Accessibility.
 > If macOS says the developer cannot be verified, run `xattr -cr "/Applications/Pastlify.app"` in Terminal.
 >
-> **Стабильный релиз · `v0.2.0`** — rich media. Нативно, ad-hoc подпись, macOS 13+ (Apple Silicon).
+> **Стабильный релиз · `v0.2.1`** — rich media. Нативно, ad-hoc подпись, macOS 13+ (Apple Silicon).
 > При первом запуске выдайте доступ **Универсальному доступу**: Системные настройки → Конфиденциальность и безопасность → Универсальный доступ.
 > Если macOS сообщает, что разработчик не проверен, выполните в Terminal: `xattr -cr "/Applications/Pastlify.app"`.
 
 <a name="english"></a>
 
 <p align="center">
-  <img src="banner.png" alt="Pastlify v0.2.0 — the native rich-media clipboard for macOS" width="100%">
+  <img src="banner.png" alt="Pastlify v0.2.1 — the native rich-media clipboard for macOS" width="100%">
 </p>
 
 <p align="center">
@@ -35,10 +35,10 @@ Most clipboard managers are heavy Electron apps that sit in your Dock and eat me
 
 A short `Cmd+V` (or `Ctrl+V`) pastes normally. Hold it for 300 ms and a native menu opens exactly at your caret — with text, image thumbnails, files and contextual actions.
 
-## What's New in v0.2.0
+## What's New in v0.2.1
 
 <p align="center">
-  <img src="screenshot-en.png" alt="Pastlify v0.2.0 — settings, table converters, Finder files and OCR" width="100%">
+  <img src="screenshot-en.png" alt="Pastlify v0.2.1 — settings, table converters, Finder files and OCR" width="100%">
 </p>
 
 - **Rich clipboard history.** Copy text, images (`PNG`/`TIFF`) and file references from Finder. Image rows get lazy native thumbnails, file rows get Finder icons, and every rich entry has a contextual actions submenu.
@@ -50,7 +50,7 @@ A short `Cmd+V` (or `Ctrl+V`) pastes normally. Hold it for 300 ms and a native m
 
 ## Installation
 
-1. Go to [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) and download `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`.
+1. Go to [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) and download `Pastlify-v0.2.1-macOS-AppleSilicon.dmg`.
 2. Open the disk image and drag **Pastlify.app** into your `/Applications` folder.
 3. Launch the app. macOS will ask for **Accessibility** access — click **Allow**. If the dialog does not appear, open System Settings → Privacy & Security → Accessibility and enable Pastlify. No relaunch is needed: the hotkey checks permission every 1.5 s and starts by itself.
 4. If the hotkey still does not fire, also check **Input Monitoring**. Optionally enable **Launch at Login** in Settings or from the menu-bar icon.
@@ -70,7 +70,7 @@ cargo test
 ./build_app.sh
 ```
 
-`build_app.sh` compiles the release binary, creates the `.app` bundle with `LSUIElement` (menu bar only, no Dock icon), ad-hoc signs it, installs it to `/Applications/Pastlify.app` and produces the release image `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`. Repository artwork can be regenerated with `python3 scripts/make_assets.py`.
+`build_app.sh` compiles the release binary, creates the `.app` bundle with `LSUIElement` (menu bar only, no Dock icon), ad-hoc signs it, installs it to `/Applications/Pastlify.app` and produces the release image `Pastlify-v0.2.1-macOS-AppleSilicon.dmg`. Repository artwork can be regenerated with `python3 scripts/make_assets.py`.
 
 ## Data & Configuration
 
@@ -92,7 +92,7 @@ MIT
 <a name="русский"></a>
 
 <p align="center">
-  <img src="banner-ru.png" alt="Pastlify v0.2.0 — нативный rich-media менеджер буфера обмена для macOS" width="100%">
+  <img src="banner-ru.png" alt="Pastlify v0.2.1 — нативный rich-media менеджер буфера обмена для macOS" width="100%">
 </p>
 
 <p align="center">
@@ -112,10 +112,10 @@ MIT
 
 Короткое `Cmd+V` (или `Ctrl+V`) работает как обычная вставка. Удержание дольше 300 мс открывает нативное меню ровно у курсора — с текстом, миниатюрами изображений, файлами и контекстными действиями.
 
-## Что нового в v0.2.0
+## Что нового в v0.2.1
 
 <p align="center">
-  <img src="screenshot-ru.png" alt="Pastlify v0.2.0 — настройки, меню-бар, конвертеры и OCR" width="100%">
+  <img src="screenshot-ru.png" alt="Pastlify v0.2.1 — настройки, меню-бар, конвертеры и OCR" width="100%">
 </p>
 
 - **Rich-история буфера.** Копируйте текст, изображения (`PNG`/`TIFF`) и ссылки на файлы из Finder. У изображений есть ленивые нативные миниатюры, у файлов — иконки Finder, а у каждой rich-записи — подменю действий.
@@ -127,7 +127,7 @@ MIT
 
 ## Установка
 
-1. Откройте [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) и скачайте `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`.
+1. Откройте [Releases](https://github.com/mrpixoff/Pastlify/releases/latest) и скачайте `Pastlify-v0.2.1-macOS-AppleSilicon.dmg`.
 2. Откройте образ диска и перетащите **Pastlify.app** в папку `/Applications`.
 3. Запустите приложение. macOS попросит доступ **Универсальный доступ** — нажмите **Разрешить**. Если диалог не появился, откройте Системные настройки → Конфиденциальность и безопасность → Универсальный доступ и включите Pastlify. Перезапуск не нужен: хоткей проверяет разрешение каждые 1.5 с и включается сам.
 4. Если хоткей всё равно не срабатывает, проверьте также **Мониторинг ввода**. При желании включите **«Запускать при входе в систему»** в настройках или через меню иконки.
@@ -147,7 +147,7 @@ cargo test
 ./build_app.sh
 ```
 
-`build_app.sh` собирает release-бинарник, создаёт `.app`-бандл с `LSUIElement` (только меню-бар, без Dock), подписывает его ad-hoc, устанавливает в `/Applications/Pastlify.app` и создаёт релизный образ `Pastlify-v0.2.0-macOS-AppleSilicon.dmg`. Ассеты репозитория пересоздаются командой `python3 scripts/make_assets.py`.
+`build_app.sh` собирает release-бинарник, создаёт `.app`-бандл с `LSUIElement` (только меню-бар, без Dock), подписывает его ad-hoc, устанавливает в `/Applications/Pastlify.app` и создаёт релизный образ `Pastlify-v0.2.1-macOS-AppleSilicon.dmg`. Ассеты репозитория пересоздаются командой `python3 scripts/make_assets.py`.
 
 ## Данные и конфигурация
 

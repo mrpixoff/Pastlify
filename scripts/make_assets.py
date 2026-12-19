@@ -235,7 +235,7 @@ def banner(ru: bool) -> Image.Image:
     badge_height = int(14 * 2.5)
     badge_x = title_box[2] + 24
     badge_y = round((title_box[1] + title_box[3]) / 2 - badge_height / 2)
-    tag(draw, badge_x, badge_y, "v0.2.0", size=14)
+    tag(draw, badge_x, badge_y, "v0.2.1", size=14)
 
     subtitle = ("Нативный rich-media менеджер буфера обмена для macOS."
                 if ru else "The native rich-media clipboard manager for macOS.")
@@ -272,7 +272,7 @@ def social() -> Image.Image:
 
     place_icon(image, 72, 54, 78)
     text(draw, (166, 44), "Pastlify", 62, "Bold", PRIMARY)
-    tag(draw, 72, 154, "v0.2.0", size=13)
+    tag(draw, 72, 154, "v0.2.1", size=13)
     text(draw, (72, 204), "The native rich-media\nclipboard for macOS.", 28, "Light",
          (0xD8, 0xD8, 0xDD), spacing=4)
     text(draw, (72, 310), "Text, images, Finder files, OCR and tables — one gesture away.",
@@ -328,7 +328,7 @@ def board(ru: bool) -> Image.Image:
     image = background(width, height, glow_at=(0.80, 0.16), glow_strength=46)
     draw = ImageDraw.Draw(image)
 
-    tag(draw, 80, 54, "v0.2.0", size=14)
+    tag(draw, 80, 54, "v0.2.1", size=14)
     title = "Картинки, файлы и OCR — прямо у курсора." if ru else "Rich media, at your caret."
     text(draw, (80, 100), title, 50, "Bold", PRIMARY)
     subtitle = ("Живые нативные меню, OCR, конвертеры и настройки — на одном экране."

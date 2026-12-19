@@ -25,6 +25,10 @@ STAGED_APP="$PROJECT_DIR/build/Pastlify.app"
 APP="$INSTALL_DIR/Pastlify.app"
 SYSTEM_APP="/Applications/Pastlify.app"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$PROJECT_DIR/Cargo.toml" | head -n 1)"
+# NOTE(AI): the DMG is explicitly named AppleSilicon, so pin the Rust target
+# and verify the produced binary architecture instead of trusting the host.
+TARGET="${PASTLIFY_TARGET:-aarch64-apple-darwin}"
+BINARY="$PROJECT_DIR/target/$TARGET/release/pastlify"
 DMG_PATH="$PROJECT_DIR/Pastlify-v${VERSION}-macOS-AppleSilicon.dmg"
 DMG_STAGING="$PROJECT_DIR/build/dmg"
 
@@ -37,13 +41,22 @@ pkill -x pastlify || true
 echo "==> generating app icon"
 python3 "$PROJECT_DIR/scripts/make_icon.py" "$ICON_SOURCE"
 
-echo "==> cargo build --release"
-cargo build --release
+echo "==> cargo build --release --target $TARGET"
+cargo build --release --target "$TARGET"
+
+built_archs="$(lipo -archs "$BINARY" 2>/dev/null || true)"
+case " $built_archs " in
+    *" arm64 "*) ;;
+    *)
+        echo "error: $BINARY is not arm64 (lipo -archs: ${built_archs:-unknown})" >&2
+        exit 1
+        ;;
+esac
 
 echo "==> staging $STAGED_APP"
 rm -rf "$STAGED_APP"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
-cp "$PROJECT_DIR/target/release/pastlify" "$STAGED_APP/Contents/MacOS/pastlify"
+cp "$BINARY" "$STAGED_APP/Contents/MacOS/pastlify"
 chmod 755 "$STAGED_APP/Contents/MacOS/pastlify"
 cp "$PROJECT_DIR/Info.plist" "$STAGED_APP/Contents/Info.plist"
 

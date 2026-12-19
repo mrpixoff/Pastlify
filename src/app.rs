@@ -40,6 +40,9 @@ pub struct App {
     pub store: Store,
     pub cache: ImageCache,
     pub data: Mutex<AppData>,
+    /// Serializes "mutate history -> persist snapshot" so an older snapshot
+    /// can never be written over a newer one by a concurrent thread.
+    history_lock: Mutex<()>,
     ignore: Mutex<Option<SelfWrite>>,
     pub settings_mtime: Mutex<Option<SystemTime>>,
     cleanup_due: AtomicBool,
@@ -54,7 +57,7 @@ pub fn new(store: Store) -> App {
 
 pub fn with_cache(store: Store, cache: ImageCache) -> App {
     let settings = store.load_settings();
-    let history = store.load_history();
+    let history = store.load_history_with_cache(&cache);
     App {
         settings_mtime: Mutex::new(store.settings_modified()),
         store,
@@ -63,6 +66,7 @@ pub fn with_cache(store: Store, cache: ImageCache) -> App {
             settings: settings.clone(),
             history,
         }),
+        history_lock: Mutex::new(()),
         ignore: Mutex::new(None),
         // Startup is a cleanup point; the poller consumes this flag.
         cleanup_due: AtomicBool::new(true),
@@ -233,6 +237,10 @@ impl App {
             other => other,
         };
 
+        let _history_guard = self
+            .history_lock
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let history = {
             let mut data = self.data.lock().unwrap();
             if data
@@ -269,6 +277,10 @@ impl App {
     }
 
     pub fn clear_history(&self) {
+        let _history_guard = self
+            .history_lock
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let history = {
             let mut data = self.data.lock().unwrap();
             data.history.history.clear();
@@ -305,6 +317,10 @@ impl App {
             other => other,
         };
 
+        let _history_guard = self
+            .history_lock
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let history = {
             let mut data = self.data.lock().unwrap();
             data.history
@@ -365,6 +381,10 @@ impl App {
     }
 
     pub fn unpin_all(&self) {
+        let _history_guard = self
+            .history_lock
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let history = {
             let mut data = self.data.lock().unwrap();
             data.history.pinned.clear();
@@ -441,7 +461,7 @@ impl App {
         let change_count = match payload {
             ContentPayload::Text { text } => writer.set_text(text),
             ContentPayload::ImageCachePath { path } => writer
-                .set_image_png(path)
+                .set_image_png(&self.cache, path)
                 .map_err(PasteError::Clipboard)?,
             ContentPayload::FileUrls { files } => writer
                 .set_file_urls(files)
@@ -736,5 +756,72 @@ mod tests {
         let payload = &app.history_snapshot().history[0].payload;
         assert_eq!(payload.text().unwrap().chars().count(), MAX_CLIP_CHARS);
         let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn concurrent_history_writes_and_clear_never_persist_a_stale_snapshot() {
+        let (app, store) = test_app("concurrent-history", Settings::default());
+        let app = Arc::new(app);
+        let mut workers = Vec::new();
+        for worker in 0..4 {
+            let app = app.clone();
+            workers.push(std::thread::spawn(move || {
+                for step in 0..30 {
+                    app.record_text(format!("worker-{worker}-entry-{step}"));
+                    if step % 7 == 0 {
+                        app.clear_history();
+                    }
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+
+        // The last serialized mutation must be the state on disk as well.
+        assert_eq!(store.load_history(), app.history_snapshot());
+        let raw = fs::read_to_string(store.history_path()).unwrap();
+        assert!(serde_json::from_str::<History>(&raw).is_ok());
+        let leftovers: Vec<_> = fs::read_dir(store.root())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftovers.is_empty());
+        let _ = fs::remove_dir_all(store.root());
+    }
+
+    #[test]
+    fn history_load_rejects_image_paths_outside_the_cache() {
+        let (app, store, cache_dir) = test_app_with_cache("load-outside", Settings::default());
+        let inside = cache_dir.join("inside.png");
+        let outside = store.root().join("outside.png");
+        let traversal = cache_dir.join("..").join("outside.png");
+        fs::create_dir_all(&cache_dir).unwrap();
+        fs::write(&inside, b"\x89PNG\r\n\x1a\ninside").unwrap();
+        fs::write(&outside, b"\x89PNG\r\n\x1a\noutside").unwrap();
+
+        let history = History {
+            history: vec![
+                HistoryItem::new(ContentPayload::ImageCachePath { path: inside.clone() }),
+                HistoryItem::new(ContentPayload::ImageCachePath { path: outside }),
+                HistoryItem::new(ContentPayload::ImageCachePath { path: traversal }),
+                HistoryItem::new(ContentPayload::ImageCachePath {
+                    path: cache_dir.clone(),
+                }),
+            ],
+            pinned: vec![],
+        };
+        store.save_history(&history).unwrap();
+
+        let loaded = with_cache(store.clone(), ImageCache::new(&cache_dir)).history_snapshot();
+        assert_eq!(loaded.history.len(), 1);
+        assert!(matches!(
+            &loaded.history[0].payload,
+            ContentPayload::ImageCachePath { path } if path == &inside
+        ));
+        drop(app);
+        let _ = fs::remove_dir_all(store.root());
+        let _ = fs::remove_dir_all(cache_dir);
     }
 }
